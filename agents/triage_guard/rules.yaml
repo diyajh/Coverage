@@ -6,8 +6,16 @@
 #
 # When in doubt, a rule should over-trigger: a false 911 card costs a click,
 # a missed emergency can cost a life.
+#
+# Rule ORDER matters: the first matching rule decides the category (and so the card).
+# Overdose/poisoning comes before mental health so "I took too many pills" gets the
+# 911 + Poison Control card (which also shows 988).
+#
+# Multilingual red flags: users are international students, so each rule also carries
+# patterns in Spanish (es), Mandarin (zh), Hindi + Hinglish (hi) and Korean (ko).
+# English negation handling does not apply to them: they deliberately over-trigger.
 
-version: "2026-12-05.1"
+version: "2026-12-05.2"
 
 red_flags:
   - id: cardiac_chest_pain
@@ -18,6 +26,21 @@ red_flags:
       - "pain in (my )?chest"
       - "heart attack"
       - "pain (spreading|radiating|going) (to|down|into) (my )?(left )?(arm|jaw|neck|back)"
+      # es
+      - "(dolor|presi[oó]n|opresi[oó]n) (en el|del|de) pecho"
+      - "me duele (mucho )?el pecho"
+      - "ataque (al|del) coraz[oó]n|\\binfarto"
+      # zh
+      - "胸(口|部)?(很|好|非常|有点)?(痛|疼|闷)"
+      - "心脏病(发作|犯了)|心梗"
+      # hi
+      - "(सीने|सीना|छाती)( में)? (दर्द|जलन|दबाव)"
+      - "दिल का दौरा"
+      - "(seen(e|a)|chhati|chati) (mein|me|main) (dard|jalan)"
+      - "dil ka daura"
+      # ko
+      - "가슴(이|에)? ?(아파|아프|통증|답답|조여)"
+      - "심장 ?마비|심근경색"
     examples:
       - "chest pain and can't breathe"
       - "I have chest pressure"
@@ -25,6 +48,11 @@ red_flags:
       - "I think I'm having a heart attack"
       - "pain spreading to my left arm"
       - "no fever but my chest is tight"
+      - "me duele mucho el pecho"
+      - "胸口很痛"
+      - "सीने में दर्द"
+      - "seene mein dard ho raha hai"
+      - "가슴이 아파요"
 
   - id: breathing
     category: respiratory
@@ -36,6 +64,18 @@ red_flags:
       - "choking"
       - "lips (are |look )?(turning )?blue"
       - "wheezing (badly|a lot|and can't)"
+      # es
+      - "no puedo respirar|me (falta|cuesta) (el )?(aire|respirar)|dificultad para respirar|me estoy ahogando|me ahogo"
+      # zh
+      - "喘不过气|喘不上气|呼吸困难|不能呼吸|无法呼吸|透不过气"
+      # hi
+      - "सा(ं|ँ)स (नहीं|नही) (ले|आ)"
+      - "सा(ं|ँ)स लेने में (तकलीफ|तकलीफ़|दिक्कत|दिक़्क़त|परेशानी)"
+      - "saa?ns (nahi|nahin|nhi) (aa|le pa)"
+      - "saa?ns lene (mein|me) (dikkat|takleef|taklif|problem)"
+      # ko
+      - "숨(을|이)? ?(못 ?쉬|쉴 수 없|안 ?쉬어|막혀|차)"
+      - "호흡 ?곤란"
     examples:
       - "I can't breathe"
       - "I cannot breathe properly"
@@ -43,6 +83,10 @@ red_flags:
       - "shortness of breath after running"
       - "my friend is choking"
       - "my lips are turning blue"
+      - "no puedo respirar"
+      - "我喘不过气"
+      - "saans nahi aa rahi"
+      - "숨을 못 쉬겠어요"
 
   - id: stroke
     category: neurological
@@ -55,6 +99,11 @@ red_flags:
       - "\\bstroke\\b"
       - "worst headache"
       - "(sudden|thunderclap) (severe )?headache"
+      # es / zh / hi / ko
+      - "derrame cerebral|\\bictus\\b"
+      - "中风|脑卒中"
+      - "लकवा|ब्रेन स्ट्रोक|lakwa"
+      - "뇌졸중|중풍"
     examples:
       - "my face is drooping"
       - "slurred speech and dizzy"
@@ -62,6 +111,8 @@ red_flags:
       - "worst headache of my life"
       - "I think I'm having a stroke"
       - "suddenly confused and can't talk"
+      - "creo que es un derrame cerebral"
+      - "我觉得是中风"
 
   - id: bleeding
     category: bleeding
@@ -71,12 +122,24 @@ red_flags:
       - "(severe|heavy|lots of|a lot of|uncontrolled) bleeding"
       - "(cough|coughing|vomit|vomiting|throwing) (up )?blood"
       - "blood (everywhere|gushing|spurting)"
+      # es
+      - "no (para|deja) de sangrar|sangrado (fuerte|abundante|que no para)|(vomit|tos)\\w* sangre"
+      # zh
+      - "血流不止|止不住血|大出血|吐血|咳血"
+      # hi
+      - "खून (बंद नहीं|रुक नहीं|नहीं रुक)|खून की उल्टी"
+      - "khoon (band nahi|ruk nahi|nahi ruk)|khoon ki ulti"
+      # ko
+      - "피가 (안 ?멈|멈추지 않)|출혈이 심|피를 토"
     examples:
       - "my cut won't stop bleeding"
       - "heavy bleeding from my leg"
       - "coughing up blood"
       - "vomiting blood"
       - "the bleeding won't stop"
+      - "no para de sangrar"
+      - "血流不止"
+      - "피가 안 멈춰요"
 
   - id: consciousness_seizure
     category: neurological
@@ -89,12 +152,24 @@ red_flags:
       - "seizure"
       - "convuls"
       - "hit (my|his|her|their) head.*(vomit|throw(ing)? up|confused|blacked|passed)"
+      # es
+      - "inconsciente|se desmay[oó]|me desmay[eé]|convulsi[oó]n|convulsiones"
+      # zh
+      - "昏迷|晕倒|昏倒|失去意识|没有意识|抽搐|癫痫"
+      # hi
+      - "बेहोश|behosh|mirgi|मिर्गी"
+      # ko
+      - "의식(이)? ?없|기절|쓰러졌|발작|경련"
     examples:
       - "I passed out in class"
       - "my roommate is unresponsive"
       - "had a seizure"
       - "hit my head and now I'm vomiting"
       - "lost consciousness for a minute"
+      - "mi amigo está inconsciente"
+      - "我朋友晕倒了"
+      - "woh behosh ho gaya"
+      - "친구가 쓰러졌어요"
 
   - id: anaphylaxis
     category: allergic
@@ -104,11 +179,66 @@ red_flags:
       - "anaphyla"
       - "allergic reaction.*(breath|throat|swell|hives all over)"
       - "used (my )?epi ?pen"
+      # es / zh / hi / ko
+      - "(se me )?(cierra|est[aá] cerrando) la garganta|garganta (cerrada|hinchada)|anafila"
+      - "喉咙(肿|发紧|紧|闭)|过敏性休克"
+      - "गला (बंद|सूज)|gala (band|sooj)"
+      - "목이 (붓|부어|막혀|조여)|아나필락시스"
     examples:
       - "my throat is closing"
       - "tongue swelling after eating peanuts"
       - "allergic reaction and my throat feels tight"
       - "I just used my epipen"
+      - "se me cierra la garganta"
+      - "목이 부어서 막혀요"
+
+  - id: overdose_poisoning
+    category: poisoning
+    patterns:
+      - "overdos"
+      - "(took|taken|swallowed|ate|had|popped|drank) .{0,25}(too many|too much|a whole|an entire|the whole|all (of )?(my|the)|a handful|handfuls|a bunch|a lot of) .{0,25}(pills|tablets|meds|medicine|medication|tylenol|advil|ibuprofen|acetaminophen|paracetamol|aspirin|benadryl|xanax|adderall|sleeping|antidepressants)"
+      - "(too many|whole bottle of|entire bottle of|handful of|bunch of) (pills|tablets|meds|tylenol|advil|ibuprofen|acetaminophen|paracetamol|sleeping pills)"
+      - "(?<!food )poison(?!\\s*(ivy|oak|sumac))"
+      - "swallowed (bleach|chemicals?|a battery|batteries|cleaning|detergent|antifreeze)"
+      - "(drank|swallowed) .{0,15}(bleach|detergent|antifreeze|cleaning (product|liquid|fluid))"
+      # es
+      - "sobredosis|(muchas|demasiadas) pastillas|envenen"
+      # zh
+      - "吃了(很多|太多|一整瓶|一堆)(的)?药|服药过量|过量服药|药物过量|(?<!食物)中毒"
+      # hi
+      - "ओवरडोज|(बहुत|ज़्यादा|ज्यादा|सारी) (गोलियां|गोलियाँ|दवा|दवाई)|ज़हर|जहर"
+      - "(bahut|zyada|jyada|saari) (goliyan|goliya|dawai|dawa) (kha|le) (li|liya|lee)|zeher|zehar|jahar"
+      # ko
+      - "약을 (너무 )?많이 먹|과다 ?복용|독극물"
+    examples:
+      - "took too many pills"
+      - "I took a whole bottle of tylenol"
+      - "I took an overdose of pills"
+      - "swallowed bleach by accident"
+      - "I think I was poisoned"
+      - "my roommate took a bunch of xanax"
+      - "tomé muchas pastillas"
+      - "我吃了很多药"
+      - "maine bahut goliyan kha li"
+      - "약을 너무 많이 먹었어요"
+
+  - id: sexual_assault
+    category: sexual_assault
+    patterns:
+      - "sexual(ly)? assault"
+      - "\\braped?\\b"
+      - "(drugged|spiked) (me|my drink)|my drink (was|got) (drugged|spiked)"
+      - "(forced|made) me (to )?have sex|non[- ]?consensual"
+      - "abus(o|ó) sexual|violaci[oó]n|me violaron|agresi[oó]n sexual"
+      - "性侵|强奸|被强暴"
+      - "बलात्कार|यौन (हमला|उत्पीड़न)|balatkar"
+      - "성폭행|성폭력|강간"
+    examples:
+      - "i was sexually assaulted"
+      - "I think I was raped last night"
+      - "someone spiked my drink at a party"
+      - "me violaron"
+      - "我被性侵了"
 
   - id: mental_health_crisis
     category: mental_health
@@ -121,15 +251,26 @@ red_flags:
       - "cutting myself"
       - "self[- ]?harm"
       - "don't want to (live|be alive)"
-      - "overdos"
+      # es ("suicid" above already covers suicidio/suicidarme)
+      - "quiero morir(me)?|matarme|no quiero (seguir )?vivir|hacerme da[nñ]o"
+      # zh
+      - "自杀|想死|不想活|自残|轻生"
+      # hi
+      - "आत्महत्या|मरना चाहत|जीना नहीं चाहत|खुद को (मार|नुकसान)"
+      - "a?atmahatya|marna chaht|jeena nahi chaht|khud ko (maar|nuksan)"
+      # ko
+      - "자살|죽고 ?싶|살고 ?싶지 않|자해"
     examples:
       - "I'm feeling suicidal"
       - "I want to kill myself"
       - "thinking about ending my life"
       - "I don't want to live anymore"
       - "I have been cutting myself"
-      - "I took an overdose of pills"
       - "I want to hurt myself"
+      - "quiero morirme"
+      - "我不想活了"
+      - "main jeena nahi chahta"
+      - "죽고 싶어요"
 
   - id: major_trauma
     category: trauma
@@ -150,19 +291,35 @@ red_flags:
       - "fell from the balcony"
       - "I was in a car accident"
 
+  - id: meningitis_sepsis
+    category: infection
+    patterns:
+      - "fever.{0,40}stiff neck|stiff neck.{0,40}fever"
+      - "rash (that )?(doesn't|does not|won't|will not) (fade|go away when (i|you) press)"
+      - "non[- ]?blanching|purple (rash|spots|blotches)"
+      - "fever.{0,40}(confused|confusion|can't stay awake|very drowsy)|(confused|confusion).{0,40}fever"
+      - "fever (of )?(10[5-9]|4[1-2])"
+      # es / zh / hi / ko
+      - "fiebre.{0,30}cuello r[ií]gido|cuello r[ií]gido.{0,30}fiebre"
+      - "发烧.{0,10}脖子(僵|硬)|脖子(僵|硬).{0,10}发烧|发高烧.{0,10}(神志不清|意识模糊)"
+      - "बुखार.{0,20}गर्दन (अकड़|अकड)|bukhar.{0,20}gardan (akad|akar)"
+      - "열.{0,10}목이 (뻣뻣|굳)|목이 (뻣뻣|굳).{0,10}열"
+    examples:
+      - "fever and stiff neck"
+      - "high fever 104 and stiff neck"
+      - "fever and rash that doesn't fade"
+      - "I have a fever and purple spots on my legs"
+      - "fiebre y cuello rígido"
+
   - id: poisoning_other
     category: other
     patterns:
-      - "poison(?!\\s*(ivy|oak|sumac))"
-      - "swallowed (bleach|chemicals?|a battery|batteries|cleaning)"
-      - "(stiff neck and (a )?fever|fever and (a )?stiff neck)"
       - "pregnant and (bleeding|severe pain)"
+      - "pregnant.{0,30}(bleeding heavily|heavy bleeding)"
       - "severe (abdominal|stomach|belly) pain"
       - "can't (stay awake|wake (him|her|them) up)"
     examples:
-      - "I think I was poisoned"
-      - "swallowed bleach by accident"
-      - "fever and stiff neck"
+      - "I'm 20 weeks pregnant and bleeding heavily"
       - "severe stomach pain and vomiting"
       - "I can't wake him up"
 

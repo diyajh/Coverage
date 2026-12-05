@@ -39,7 +39,8 @@ EXPECTING: dict[str, set[str]] = {
     "awaiting_form": {"submit_insurance"},
     "coverage_shown": {"find_care"},
     "clinics_shown": {"verify", "select_provider", "find_care"},
-    "awaiting_review": {"approve_call", "cancel_call"},
+    # tapping a different clinic on the carousel while the review card is open switches clinics
+    "awaiting_review": {"approve_call", "cancel_call", "verify", "select_provider"},
     "paying": set(),  # waiting for the user's CommitPayment (payment protocol, not chat)
     "calling": set(),  # waiting for the Call Verifier's result
     "done": {"find_care", "verify", "select_provider"},
@@ -50,6 +51,9 @@ CALL_IN_PROGRESS = (
     "Type 'start over' if you want to begin a new search."
 )
 ALWAYS = {"reset", "edit_insurance"}
+# a (re)submitted insurance form is always welcome, except mid-payment/call
+ANYTIME_OUTSIDE_CALL = {"submit_insurance"}
+STALE_NOTE = "That button is from an earlier card, so I didn't act on it. Here's where we are now."
 GREETING = re.compile(r"^\s*(hi|hello|hey|yo|help|start|what can you do\??|who are you\??)\s*[.!]?\s*$", re.I)
 INTRO = (
     "Hi! I'm Coverage. I help international students use their US health insurance. "
@@ -111,11 +115,18 @@ class Flow:
             expecting=expecting,
         )
         sel = parse_selection(text, ctx)
-        if sel and sel.action in expecting:
+        state = s.get("state", "start")
+        if sel and state not in IN_PROGRESS:
+            expecting = expecting | ANYTIME_OUTSIDE_CALL
+        if sel and sel.action in expecting and self._fresh(s, sel):
             return await self._dispatch(s, sel)
-        if sel and s.get("state") in IN_PROGRESS:
+        if sel and state in IN_PROGRESS:
             # a stale card click while paying/calling: don't start anything new
             return Turn(s, [cards.text_message(CALL_IN_PROGRESS)])
+        if sel and self._is_card_click(sel):
+            # a button from an earlier card: don't replay the flow, re-send where we are
+            self.svc.log(f"stale selection action={sel.action} state={state}")
+            return await self._resend_current(s)
 
         # 3) Free text: greeting, or a new care request.
         if GREETING.match(text) and s.get("state") in ("start", "emergency", None):
@@ -125,6 +136,39 @@ class Flow:
         if s.get("plan_id") and s.get("zip"):
             return await self._show_coverage(s, note="Using the plan and ZIP you gave earlier. ")
         return await self._show_form(s)
+
+    # ------------------------------------------------------------ stale clicks
+    @staticmethod
+    def _is_card_click(sel: Selection) -> bool:
+        """JSON is always a card click; prose counts only when it names an on-card item (npi / plan)."""
+        return sel.source == "json" or bool(sel.get("npi") or sel.get("plan_id"))
+
+    @staticmethod
+    def _fresh(s: dict, sel: Selection) -> bool:
+        """A clinic button is fresh only if that clinic is on the CURRENT carousel."""
+        if sel.action in ("verify", "select_provider") and sel.get("npi"):
+            return any(str(p["npi"]) == str(sel.get("npi")) for p in s.get("providers", []))
+        return True
+
+    async def _resend_current(self, s: dict) -> Turn:
+        note = cards.text_message(STALE_NOTE)
+        state = s.get("state", "start")
+        if state == "awaiting_form":
+            t = await self._show_form(s)
+        elif state == "coverage_shown":
+            t = await self._show_coverage(s)
+        elif state in ("clinics_shown", "done") and s.get("providers"):
+            t = await self._find_care(s, s.get("last_care_type") or s.get("care_type", "urgent_care"))
+        elif state == "awaiting_review" and self.svc.start_verification is not None:
+            p = self._provider(s, s.get("pending_npi"))
+            if p is None:
+                s["state"] = "clinics_shown"
+                return await self._resend_current(s)
+            t = Turn(s, await self.svc.start_verification(s, p))
+        else:  # start / emergency: nothing to resume
+            return Turn(s, [note, cards.text_message(INTRO)])
+        t.replies.insert(0, note)
+        return t
 
     # ------------------------------------------------------------ actions
     async def _dispatch(self, s: dict, sel: Selection) -> Turn:
@@ -149,7 +193,7 @@ class Flow:
                 return Turn(s, [cards.text_message(msg)])
             if a == "verify":
                 s["state"] = "awaiting_review"
-                s["pending_npi"] = p.npi
+                s["pending_npi"] = p.npi  # replaces any earlier pending clinic
                 return Turn(s, await self.svc.start_verification(s, p))
             if self.svc.approve_verification is None or s.get("pending_npi") != p.npi:
                 return Turn(s, [cards.text_message("Please confirm the call from the review card first.")])
@@ -217,10 +261,14 @@ class Flow:
         if care_type == "telehealth":
             care_type = "urgent_care"  # telehealth has no location; offer in-person options too
         res = await self.svc.care(CareSearchRequest(zip=s["zip"], care_type=care_type, plan_id=s["plan_id"]))
-        if res is None:
-            return Turn(s, [cards.text_message("The care finder isn't responding right now. Please try again in a moment.")])
-        if not res.ok or not res.providers:
-            return Turn(s, [cards.text_message(res.error or "I couldn't find providers nearby.")])
+        if res is None or not res.ok or not res.providers:
+            # No dead ends: offer telehealth / student health center / retry instead of plain text.
+            reason = "The care finder isn't responding right now." if res is None else (
+                res.error or "I couldn't find providers nearby."
+            )
+            self.svc.log("care search failed; fallback card")
+            s["state"] = "coverage_shown"  # Try again / Find a pharmacy are find_care selections
+            return Turn(s, [cards.detail_care_unavailable(await self._benefits(s), care_type, s["zip"], reason)])
         est = None
         if care_type != "pharmacy":
             b = await self._benefits(s)
@@ -232,6 +280,7 @@ class Flow:
                 if est is None:
                     self.svc.log("cost estimator unreachable; carousel without costs")
         s["providers"] = [p.dict() for p in res.providers]
+        s["last_care_type"] = care_type
         s["visit_cost"] = cards.cost_lines(res.providers, est, care_type)  # repeated on the verified card
         s["state"] = "clinics_shown"
         msg = cards.carousel_clinics(

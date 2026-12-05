@@ -1,0 +1,213 @@
+{
+ "care_type": "urgent_care",
+ "centroids": {
+  "94705": [
+   37.8571,
+   -122.25
+  ],
+  "95111": [
+   37.2827,
+   -121.8265
+  ],
+  "95112": [
+   37.3476,
+   -121.887
+  ],
+  "95117": [
+   37.3108,
+   -121.9623
+  ],
+  "95118": [
+   37.2568,
+   -121.8896
+  ],
+  "95122": [
+   37.3293,
+   -121.8339
+  ],
+  "95128": [
+   37.3163,
+   -121.9356
+  ],
+  "95129": [
+   37.3066,
+   -122.0002
+  ]
+ },
+ "fetched_at": "2026-12-05T17:25:25+00:00",
+ "orgs": [
+  {
+   "address": "1375 BLOSSOM HILL RD",
+   "city": "SAN JOSE",
+   "name": "ACTION URGENT CARE INC",
+   "npi": "1205186442",
+   "phone": "626-791-9004",
+   "taxonomy": "Clinic/Center, Urgent Care",
+   "zip5": "95118"
+  },
+  {
+   "address": "349 S MONROE ST STE 10",
+   "city": "SAN JOSE",
+   "name": "ADVANCED URGENT CARE CENTER INC",
+   "npi": "1215340211",
+   "phone": "408-806-1549",
+   "taxonomy": "Clinic/Center, Urgent Care",
+   "zip5": "95128"
+  },
+  {
+   "address": "1901 MONTEREY HWY STE 10",
+   "city": "SAN JOSE",
+   "name": "AMERICAN CURRENT CARE OF CALIFORNIA, A MEDICAL CORPORATION",
+   "npi": "1578029526",
+   "phone": "408-477-8080",
+   "taxonomy": "Clinic/Center, Urgent Care",
+   "zip5": "95112"
+  },
+  {
+   "address": "1887 MONTEREY HWY STE 200",
+   "city": "SAN JOSE",
+   "name": "AMERICAN CURRENT CARE OF CALIFORNIA, A MEDICAL CORPORATION",
+   "npi": "1427525682",
+   "phone": "408-288-3800",
+   "taxonomy": "Clinic/Center, Urgent Care",
+   "zip5": "95112"
+  },
+  {
+   "address": "110 N 3RD ST",
+   "city": "SAN JOSE",
+   "name": "BAY AREA OCCUPATIONAL MEDICAL GROUP, PC",
+   "npi": "1780431106",
+   "phone": "408-882-3700",
+   "taxonomy": "Clinic/Center, Urgent Care",
+   "zip5": "95112"
+  },
+  {
+   "address": "696 E SANTA CLARA ST SUITE 101",
+   "city": "SAN JOSE",
+   "name": "BAY AREA URGENT CARE, INC.",
+   "npi": "1609901222",
+   "phone": "408-288-5128",
+   "taxonomy": "Clinic/Center, Urgent Care",
+   "zip5": "95112"
+  },
+  {
+   "address": "2920 TELEGRAPH AVE",
+   "city": "BERKELEY",
+   "name": "CARBON HEALTH MEDICAL GROUP OF CALIFORNIA PC",
+   "npi": "1417294232",
+   "phone": "510-686-3621",
+   "taxonomy": "Clinic/Center, Urgent Care",
+   "zip5": "94705"
+  },
+  {
+   "address": "377 SANTANA ROW STE 1180",
+   "city": "SAN JOSE",
+   "name": "CARBON HEALTH SOUTH BAY MEDICAL GROUP PC",
+   "npi": "1740990597",
+   "phone": "669-247-4773",
+   "taxonomy": "Clinic/Center, Urgent Care",
+   "zip5": "95128"
+  },
+  {
+   "address": "377 SANTANA ROW STE 1180",
+   "city": "SAN JOSE",
+   "name": "CARBON HEALTH SOUTH BAY PRIMARY CARE PC",
+   "npi": "1831809672",
+   "phone": "669-247-4773",
+   "taxonomy": "Clinic/Center, Urgent Care",
+   "zip5": "95128"
+  },
+  {
+   "address": "2920 TELEGRAPH AVE # 100",
+   "city": "BERKELEY",
+   "name": "CARBON HEALTH URGENT CARE OF CALIFORNIA PC",
+   "npi": "1093633984",
+   "phone": "415-404-3168",
+   "taxonomy": "Clinic/Center, Urgent Care",
+   "zip5": "94705"
+  },
+  {
+   "address": "2221 ENBORG LN",
+   "city": "SAN JOSE",
+   "name": "COUNTY OF SANTA CLARA",
+   "npi": "1083875074",
+   "phone": "408-885-7855",
+   "taxonomy": "Clinic/Center, Urgent Care",
+   "zip5": "95128"
+  },
+  {
+   "address": "751 S BASCOM AVE URGENT CARE DEPARTMENT",
+   "city": "SAN JOSE",
+   "name": "COUNTY OF SANTA CLARA",
+   "npi": "1568541860",
+   "phone": "408-885-5000",
+   "taxonomy": "Clinic/Center, Urgent Care",
+   "zip5": "95128"
+  },
+  {
+   "address": "2365 QUIMBY ROAD SUITE 160",
+   "city": "SAN JOSE",
+   "name": "EVERGREEN URGENT CARE INC",
+   "npi": "1487048963",
+   "phone": "408-258-5083",
+   "taxonomy": "Clinic/Center, Urgent Care",
+   "zip5": "95122"
+  },
+  {
+   "address": "5138 MONTEREY HWY SUITE G",
+   "city": "SAN JOSE",
+   "name": "INSTANT URGENT CARE",
+   "npi": "1922485085",
+   "phone": "408-687-4806",
+   "taxonomy": "Clinic/Center, Urgent Care",
+   "zip5": "95111"
+  },
+  {
+   "address": "1060 SARATOGA AVE",
+   "city": "SAN JOSE",
+   "name": "SARATOGA MEDICAL CLINIC INC",
+   "npi": "1568473478",
+   "phone": "408-243-6911",
+   "taxonomy": "Clinic/Center, Urgent Care",
+   "zip5": "95129"
+  },
+  {
+   "address": "458 BOYNTON AVE APT A2",
+   "city": "SAN JOSE",
+   "name": "SUMMIT HEALTH BILLING LLC",
+   "npi": "1790683126",
+   "phone": "945-403-2658",
+   "taxonomy": "Clinic/Center, Urgent Care",
+   "zip5": "95117"
+  },
+  {
+   "address": "458 BOYNTON AVE APT A2",
+   "city": "SAN JOSE",
+   "name": "TRUECLAIM HEALTHCARE SERVICES LLC",
+   "npi": "1417855859",
+   "phone": "945-403-2658",
+   "taxonomy": "Clinic/Center, Urgent Care",
+   "zip5": "95117"
+  },
+  {
+   "address": "1893 MONTEREY ROAD SUITE 200",
+   "city": "SAN JOSE",
+   "name": "U.S. HEALTHWORKS MEDICAL GROUP, PC",
+   "npi": "1093186421",
+   "phone": "408-288-3800",
+   "taxonomy": "Clinic/Center, Urgent Care",
+   "zip5": "95112"
+  },
+  {
+   "address": "999 STORY ROAD, SUITE 9021",
+   "city": "SAN JOSE",
+   "name": "URGENT CARE CLINIC OF NORTHERN CA INC",
+   "npi": "1740775816",
+   "phone": "408-982-5301",
+   "taxonomy": "Clinic/Center, Urgent Care",
+   "zip5": "95122"
+  }
+ ],
+ "version": 1,
+ "zip3": "951"
+}

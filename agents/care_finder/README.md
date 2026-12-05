@@ -39,4 +39,4 @@
 ## Limitations
 - "Listed in network" comes from a **demo directory**, not a real insurer feed. Badges say so.
 - Searches the 3-digit ZIP area (e.g. `951*`).
-- Without Places, distance is ZIP-centroid based and hours say "Call to confirm hours".
+- Without Places, distance is ZIP-centroid based and no hours are shown (the card subtitle says to verify before you go).

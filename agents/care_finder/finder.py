@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from urllib.parse import quote_plus
 
-from common import geo, network_status
+from common import geo, network_status, npi_snapshot
 from common.clients import npi, places
 from common.models import CareResults, CareSearchRequest, Provider
 
@@ -61,14 +61,36 @@ async def find_care(req: CareSearchRequest) -> CareResults:
         return CareResults(ok=False, error="Please enter a 5-digit US ZIP code.")
     care_type = req.care_type if req.care_type in npi.TAXONOMIES else "urgent_care"
 
+    degraded: list[str] = []
+    snap_cents: dict[str, tuple[float, float]] = {}
     orgs = await npi.search(zip5, care_type)
+    live = orgs is not None
     if orgs is None:
-        return CareResults(ok=False, error="The NPI provider registry isn't responding right now.")
+        # Registry unreachable (venue wifi, outage): fall back to the last saved results.
+        snap = npi_snapshot.load(zip5, care_type)
+        if snap is None:
+            return CareResults(
+                ok=False,
+                error="The NPI provider registry isn't responding right now.",
+                degraded=["npi_unavailable"],
+            )
+        orgs, snap_cents, fetched_at = snap
+        degraded.append("npi_snapshot")
+        if fetched_at:
+            degraded.append(f"npi_snapshot_at:{fetched_at}")
     if not orgs:
         return CareResults(ok=False, error=f"No {care_type.replace('_', ' ')} providers found near {zip5}.")
 
-    degraded: list[str] = []
     cents = await geo.zip_centroids({zip5} | {o.zip5 for o in orgs})
+    # zippopotam.us may be down too: fill gaps from the snapshot's saved centroids
+    if not snap_cents and any(v is None for v in cents.values()):
+        saved = npi_snapshot.load(zip5, care_type)
+        snap_cents = saved[1] if saved else {}
+    for z, c in snap_cents.items():
+        if cents.get(z) is None:
+            cents[z] = c
+    if live:
+        npi_snapshot.save(zip5, care_type, orgs, cents)
     origin = cents.get(zip5)
     if origin is None:
         degraded.append("distance_unavailable")

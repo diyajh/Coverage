@@ -4,11 +4,11 @@
 
 More than 1 million international students in the US are required to carry US health insurance, and most have never used a deductible, a copay or an in-network list before. **Coverage** answers the question above in one ASI:One conversation:
 
-1. **Is this an emergency?** A deterministic rule engine screens every message first. Red flags produce an immediate 911/ER card (or 988 for a mental-health crisis), and nothing else runs.
+1. **Is this an emergency?** A deterministic rule engine screens every message first, in English, Spanish, Mandarin, Hindi/Hinglish and Korean. Red flags produce an immediate 911/ER card (988 for a mental-health crisis, Poison Control for an overdose, the RAINN hotline after a sexual assault), and nothing else runs.
 2. **What does my plan cover?** It shows a plain-English coverage card: deductible left, urgent care, ER, telehealth and X-ray costs.
 3. **Where should I go?** It lists real nearby providers from the US government NPI Registry, ranked by network status, distance and hours.
 4. **What will I pay?** It shows an estimated out-of-pocket range, in network and out of network, on every option.
-5. *(P1, in progress)* **Are they really in network?** An AI agent phones the clinic to confirm, for $1.99 through the Fetch.ai Payment Protocol, with an automatic refund if the call fails.
+5. *(P1)* **Are they really in network?** An AI agent phones the clinic to confirm, for $1.99 through the Fetch.ai Payment Protocol, with an automatic refund if the call fails.
 
 It has no custom frontend. Every step is an ASI:One interactive card.
 
@@ -25,7 +25,7 @@ Built for the **SJSU Fetch-a-thon 2026, "Build an AI Agent That Gets Hired"**.
 | **Plan Reader** | `agents/plan_reader/` | Plan name → structured benefits JSON | 4 illustrative plan summaries; ASI:One LLM only to match free-text plan names | P0 ✅ |
 | **Care Finder** | `agents/care_finder/` | Nearby urgent care, clinics and pharmacies, ranked | NPPES NPI Registry, zippopotam.us, Google Places (optional) | P0 ✅ |
 | **Cost Estimator** | `agents/cost_estimator/` | Services × benefits → "you'll pay about $X" | Deterministic math over the benefits JSON | P0 ✅ |
-| **Call Verifier** | `agents/call_verifier/` | Phones the clinic, asks about the plan and walk-ins, brings the user into the call | Twilio, realtime voice, Payment Protocol (seller) | P1 🚧 |
+| **Call Verifier** | `agents/call_verifier/` | Phones the clinic, asks about the plan and walk-ins, brings the user into the call | Twilio, realtime voice, Payment Protocol (seller) | P1 ✅ |
 
 Every agent speaks **AgentChatProtocol 0.3.0**, so each specialist can be hired directly by people or by other agents (for example, a travel agent could hire the Care Finder). The agents talk to each other with typed uAgents messages defined in [`common/models.py`](common/models.py).
 
@@ -107,6 +107,7 @@ Then either:
 python scripts/run_local.py     # all agents in one Bureau, no Agentverse (dev)
 python scripts/test_client.py   # scripted end-to-end check of the P0 flow (local Bureau, live NPI data)
 python scripts/p1_smoke.py      # P1 preflight: Twilio, Stripe test mode, numbers, tunnel (read-only)
+python scripts/snapshot_npi.py  # save the offline provider fallback for ZIP 95112 (run on good wifi, commit data/npi_snapshot/)
 python agents/concierge/agent.py  # one agent
 ```
 
@@ -183,12 +184,15 @@ Design contract: [docs/p1_design.md](docs/p1_design.md).
 
 ## Safety and reliability
 
-- **Emergency override first.** Every incoming message goes to the Triage Guard's fixed rules (`agents/triage_guard/rules.yaml`) **before** any LLM or routing. If the Triage Guard doesn't answer within 8 s, the Concierge runs the same rule engine locally (`common/triage.py`), so the check is never skipped. Red flags lead to a 911/ER card (988 for a mental-health crisis), with no further routing, payment or calls.
+- **Emergency override first.** Every incoming message goes to the Triage Guard's fixed rules (`agents/triage_guard/rules.yaml`) **before** any LLM or routing. If the Triage Guard doesn't answer within 8 s, the Concierge runs the same rule engine locally (`common/triage.py`), so the check is never skipped. Red flags lead to a 911/ER card, with no further routing, payment or calls. Category-specific cards: 988 for a mental-health crisis, 911 + Poison Control (1-800-222-1222) for an overdose or poisoning, and a support card (911, RAINN 800-656-4673, free forensic exam) after a sexual assault.
+- **Multilingual red flags.** Users are international students, so the rules also match common red flags in Spanish, Mandarin, Hindi/Hinglish and Korean (chest pain, can't breathe, unconscious, severe bleeding, overdose, suicidal thoughts, throat swelling). They deliberately over-trigger.
+- **Honest about cost.** Emergency cards never promise a specific plan pays. Many international student plans aren't ACA-compliant, so they say most plans must cover emergency care at in-network rates.
 - **Never diagnoses.** It recommends only a *type* of care (telehealth, urgent care, clinic, pharmacy, ER).
 - **LLMs only for language.** Triage, routing, cost math and (P1) payment logic are deterministic code. The only LLM call maps a free-text plan name onto a known plan id.
 - **Honest labels.** Network badges say *Verified today* (P1 phone verification, kept 24 h), *Listed in network (demo directory)*, or *Unverified network*. Every plan is marked as an illustrative demo plan.
 - **Privacy.** Demo data only; never enter a real member ID. Logs record state transitions and rule ids, never symptom text, ZIP codes, phone numbers or member details. HTTP client logging is silenced, because request URLs contain ZIPs. On calls the AI never speaks the user's personal details; it doesn't have them. If the clinic asks, it says the patient will provide them directly (P2: the user is bridged into the call to say them).
-- **No dead ends.** Every tool call has a timeout, one retry and a fallback message. If Places is down you get NPI-only results; if the Cost Estimator is down you get the carousel without costs. Coverage cards have *Change plan* and *Start over*, and "start over" works anywhere.
+- **No dead ends.** Every tool call has a timeout, one retry and a fallback. If Places is down you get NPI-only results; if the Cost Estimator is down you get the carousel without costs. If the NPI Registry is down, the Care Finder serves the last saved listing (`data/npi_snapshot/`, labeled "saved listing from <date>"); if there's no saved listing, a fallback card offers **Try again**, telehealth and the student health center instead of a dead end.
+- **Old buttons are safe.** Tapping a button on an earlier card never replays the flow: Coverage says the card is out of date and re-sends the current one. Tapping a different clinic while the review card is open switches to that clinic. Coverage cards have *Change plan* and *Start over*, and "start over" works anywhere.
 - **Resumable.** Session state lives in the Concierge's `ctx.storage`.
 - **Approval before money or calls** (P1): a review card, then Payment Protocol, then the call. Payment is an authorization that is captured only after a successful call.
 
@@ -202,6 +206,7 @@ Design contract: [docs/p1_design.md](docs/p1_design.md).
 | `agents/plan_reader/plans/*.json` | 4 **illustrative** student plans (PPO, international basic, HMO, high-deductible) | n/a |
 | `agents/cost_estimator/allowed_amounts.yaml` | Typical negotiated prices per service (rough Bay Area ranges) | n/a |
 | `agents/care_finder/network_directory.json` | **Demo** network directory (which NPIs are "listed" per plan) | n/a |
+| `data/npi_snapshot/*.json` | Saved NPI results + ZIP centroids per 3-digit ZIP area, used only when the registry is unreachable. Refreshed by every live search; pre-fill with `scripts/snapshot_npi.py` | n/a |
 
 ## Honest limitations
 
@@ -223,14 +228,14 @@ pytest -q
 
 | Test | Checks |
 |---|---|
-| `tests/test_triage.py` | Every red-flag example in `rules.yaml` → emergency; negation ("no chest pain") and non-emergency cases |
+| `tests/test_triage.py` | Every red-flag example in `rules.yaml` → emergency (incl. overdose, meningitis signs, sexual assault, and es/zh/hi/ko phrases); negation ("no chest pain") and non-emergency cases ("food poisoning", "I took two advil") |
 | `tests/test_cards.py` | Every card builder validates against its schema and the 64 KB limit; carousel visit cost matches the plan copay |
 | `tests/test_selection.py` | JSON and prose card selections parse to the same result |
 | `tests/test_cost.py` | Cost math against hand-computed cases per plan |
-| `tests/test_flow.py` | The Concierge conversation with fake services: happy path, emergencies mid-flow, every service down |
-| `tests/test_finder.py` | Care Finder ranking, dedup and Places matching (no network) |
+| `tests/test_flow.py` | The Concierge conversation with fake services: happy path, emergencies mid-flow, every service down, stale card clicks |
+| `tests/test_finder.py` | Care Finder ranking, dedup, Places matching, and the offline NPI snapshot fallback (no network) |
 | `tests/test_agent_profiles.py` | Agent descriptions fit Agentverse's 300-character profile limit |
-| `tests/test_payments.py` | P1: same `call_id` → one call and one capture; failed or unanswered call → cancel (TODO-verify file name) |
+| `tests/test_payments.py` | P1: same `call_id` → one call and one capture; failed or unanswered call → cancel |
 
 ## Roadmap
 

@@ -136,7 +136,7 @@ def _prose(text: str, ctx: SelectionContext) -> Selection | None:
         action = "verify"
     elif re.search(r"\bpharmac", low) and "find_care" in ctx.expecting:
         action, data["care_type"] = "find_care", "pharmacy"
-    elif re.search(r"\b(find|show|search)\b.*\b(care|clinic|urgent|doctor|near)\b", low):
+    elif re.search(r"\b(find|show|search)\b.*\b(care|clinic|urgent|doctor|near|tele-?health|er|emergency)\b", low):
         action = "find_care"
     elif re.search(r"\b(select(ed)?|choose|chose|pick(ed)?)\b", low) and "select_provider" in ctx.expecting:
         action = "select_provider"

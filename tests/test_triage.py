@@ -91,3 +91,56 @@ def test_default_care_is_urgent_care():
     r = evaluate("I feel kind of off today")
     assert not r.emergency
     assert r.care_type == "urgent_care"
+
+
+# --- Regressions found in review (2026-12-05) -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text,category",
+    [
+        # overdoses used to fall through to the PHARMACY care hint
+        ("took too many pills", "poisoning"),
+        ("I took a whole bottle of tylenol", "poisoning"),
+        ("I took too many pills because I want to die", "poisoning"),  # 911 first; the card also shows 988
+        # meningitis / sepsis signs used to route to urgent care
+        ("high fever 104 and stiff neck", "infection"),
+        ("fever and rash that doesn't fade", "infection"),
+        ("i was sexually assaulted", "sexual_assault"),
+        # red flags in the user's own language used to bypass triage entirely
+        ("me duele mucho el pecho", "cardiac"),
+        ("胸口很痛", "cardiac"),
+        ("सीने में दर्द", "cardiac"),
+        ("seene mein dard", "cardiac"),
+        ("가슴이 아파요", "cardiac"),
+        ("no puedo respirar", "respiratory"),
+    ],
+)
+def test_review_regressions(text, category):
+    r = evaluate(text)
+    assert r.emergency, text
+    assert r.category == category, f"{text!r} -> {r.rule_id}/{r.category}"
+    assert r.care_type == "er"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "food poisoning since last night",
+        "我食物中毒了",  # food poisoning (zh)
+        "me duele la garganta",  # sore throat (es)
+        "no tengo dolor de pecho, solo tos",  # negated, es
+        "I took two advil",
+        "pharmacy near me to buy tylenol",
+        "I took my medicine this morning",
+        "sore throat and fever",
+    ],
+)
+def test_new_rules_do_not_over_trigger_common_cases(text):
+    assert not evaluate(text).emergency, text
+
+
+def test_overdose_never_routes_to_pharmacy():
+    for text in ("took too many pills", "swallowed a bunch of tylenol", "I took a handful of sleeping pills"):
+        r = evaluate(text)
+        assert r.emergency and r.care_type == "er", text

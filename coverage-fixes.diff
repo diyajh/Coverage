@@ -1,0 +1,1194 @@
+diff --git a/README.md b/README.md
+index ee8c832..3d7b2d8 100644
+--- a/README.md
++++ b/README.md
+@@ -4,11 +4,11 @@
+ 
+ More than 1 million international students in the US are required to carry US health insurance, and most have never used a deductible, a copay or an in-network list before. **Coverage** answers the question above in one ASI:One conversation:
+ 
+-1. **Is this an emergency?** A deterministic rule engine screens every message first. Red flags produce an immediate 911/ER card (or 988 for a mental-health crisis), and nothing else runs.
++1. **Is this an emergency?** A deterministic rule engine screens every message first, in English, Spanish, Mandarin, Hindi/Hinglish and Korean. Red flags produce an immediate 911/ER card (988 for a mental-health crisis, Poison Control for an overdose, the RAINN hotline after a sexual assault), and nothing else runs.
+ 2. **What does my plan cover?** It shows a plain-English coverage card: deductible left, urgent care, ER, telehealth and X-ray costs.
+ 3. **Where should I go?** It lists real nearby providers from the US government NPI Registry, ranked by network status, distance and hours.
+ 4. **What will I pay?** It shows an estimated out-of-pocket range, in network and out of network, on every option.
+-5. *(P1, in progress)* **Are they really in network?** An AI agent phones the clinic to confirm, for $1.99 through the Fetch.ai Payment Protocol, with an automatic refund if the call fails.
++5. *(P1)* **Are they really in network?** An AI agent phones the clinic to confirm, for $1.99 through the Fetch.ai Payment Protocol, with an automatic refund if the call fails.
+ 
+ It has no custom frontend. Every step is an ASI:One interactive card.
+ 
+@@ -25,7 +25,7 @@ Built for the **SJSU Fetch-a-thon 2026, "Build an AI Agent That Gets Hired"**.
+ | **Plan Reader** | `agents/plan_reader/` | Plan name → structured benefits JSON | 4 illustrative plan summaries; ASI:One LLM only to match free-text plan names | P0 ✅ |
+ | **Care Finder** | `agents/care_finder/` | Nearby urgent care, clinics and pharmacies, ranked | NPPES NPI Registry, zippopotam.us, Google Places (optional) | P0 ✅ |
+ | **Cost Estimator** | `agents/cost_estimator/` | Services × benefits → "you'll pay about $X" | Deterministic math over the benefits JSON | P0 ✅ |
+-| **Call Verifier** | `agents/call_verifier/` | Phones the clinic, asks about the plan and walk-ins, brings the user into the call | Twilio, realtime voice, Payment Protocol (seller) | P1 🚧 |
++| **Call Verifier** | `agents/call_verifier/` | Phones the clinic, asks about the plan and walk-ins, brings the user into the call | Twilio, realtime voice, Payment Protocol (seller) | P1 ✅ |
+ 
+ Every agent speaks **AgentChatProtocol 0.3.0**, so each specialist can be hired directly by people or by other agents (for example, a travel agent could hire the Care Finder). The agents talk to each other with typed uAgents messages defined in [`common/models.py`](common/models.py).
+ 
+@@ -107,6 +107,7 @@ Then either:
+ python scripts/run_local.py     # all agents in one Bureau, no Agentverse (dev)
+ python scripts/test_client.py   # scripted end-to-end check of the P0 flow (local Bureau, live NPI data)
+ python scripts/p1_smoke.py      # P1 preflight: Twilio, Stripe test mode, numbers, tunnel (read-only)
++python scripts/snapshot_npi.py  # save the offline provider fallback for ZIP 95112 (run on good wifi, commit data/npi_snapshot/)
+ python agents/concierge/agent.py  # one agent
+ ```
+ 
+@@ -183,12 +184,15 @@ Design contract: [docs/p1_design.md](docs/p1_design.md).
+ 
+ ## Safety and reliability
+ 
+-- **Emergency override first.** Every incoming message goes to the Triage Guard's fixed rules (`agents/triage_guard/rules.yaml`) **before** any LLM or routing. If the Triage Guard doesn't answer within 8 s, the Concierge runs the same rule engine locally (`common/triage.py`), so the check is never skipped. Red flags lead to a 911/ER card (988 for a mental-health crisis), with no further routing, payment or calls.
++- **Emergency override first.** Every incoming message goes to the Triage Guard's fixed rules (`agents/triage_guard/rules.yaml`) **before** any LLM or routing. If the Triage Guard doesn't answer within 8 s, the Concierge runs the same rule engine locally (`common/triage.py`), so the check is never skipped. Red flags lead to a 911/ER card, with no further routing, payment or calls. Category-specific cards: 988 for a mental-health crisis, 911 + Poison Control (1-800-222-1222) for an overdose or poisoning, and a support card (911, RAINN 800-656-4673, free forensic exam) after a sexual assault.
++- **Multilingual red flags.** Users are international students, so the rules also match common red flags in Spanish, Mandarin, Hindi/Hinglish and Korean (chest pain, can't breathe, unconscious, severe bleeding, overdose, suicidal thoughts, throat swelling). They deliberately over-trigger.
++- **Honest about cost.** Emergency cards never promise a specific plan pays. Many international student plans aren't ACA-compliant, so they say most plans must cover emergency care at in-network rates.
+ - **Never diagnoses.** It recommends only a *type* of care (telehealth, urgent care, clinic, pharmacy, ER).
+ - **LLMs only for language.** Triage, routing, cost math and (P1) payment logic are deterministic code. The only LLM call maps a free-text plan name onto a known plan id.
+ - **Honest labels.** Network badges say *Verified today* (P1 phone verification, kept 24 h), *Listed in network (demo directory)*, or *Unverified network*. Every plan is marked as an illustrative demo plan.
+ - **Privacy.** Demo data only; never enter a real member ID. Logs record state transitions and rule ids, never symptom text, ZIP codes, phone numbers or member details. HTTP client logging is silenced, because request URLs contain ZIPs. On calls the AI never speaks the user's personal details; it doesn't have them. If the clinic asks, it says the patient will provide them directly (P2: the user is bridged into the call to say them).
+-- **No dead ends.** Every tool call has a timeout, one retry and a fallback message. If Places is down you get NPI-only results; if the Cost Estimator is down you get the carousel without costs. Coverage cards have *Change plan* and *Start over*, and "start over" works anywhere.
++- **No dead ends.** Every tool call has a timeout, one retry and a fallback. If Places is down you get NPI-only results; if the Cost Estimator is down you get the carousel without costs. If the NPI Registry is down, the Care Finder serves the last saved listing (`data/npi_snapshot/`, labeled "saved listing from <date>"); if there's no saved listing, a fallback card offers **Try again**, telehealth and the student health center instead of a dead end.
++- **Old buttons are safe.** Tapping a button on an earlier card never replays the flow: Coverage says the card is out of date and re-sends the current one. Tapping a different clinic while the review card is open switches to that clinic. Coverage cards have *Change plan* and *Start over*, and "start over" works anywhere.
+ - **Resumable.** Session state lives in the Concierge's `ctx.storage`.
+ - **Approval before money or calls** (P1): a review card, then Payment Protocol, then the call. Payment is an authorization that is captured only after a successful call.
+ 
+@@ -202,6 +206,7 @@ Design contract: [docs/p1_design.md](docs/p1_design.md).
+ | `agents/plan_reader/plans/*.json` | 4 **illustrative** student plans (PPO, international basic, HMO, high-deductible) | n/a |
+ | `agents/cost_estimator/allowed_amounts.yaml` | Typical negotiated prices per service (rough Bay Area ranges) | n/a |
+ | `agents/care_finder/network_directory.json` | **Demo** network directory (which NPIs are "listed" per plan) | n/a |
++| `data/npi_snapshot/*.json` | Saved NPI results + ZIP centroids per 3-digit ZIP area, used only when the registry is unreachable. Refreshed by every live search; pre-fill with `scripts/snapshot_npi.py` | n/a |
+ 
+ ## Honest limitations
+ 
+@@ -223,14 +228,14 @@ pytest -q
+ 
+ | Test | Checks |
+ |---|---|
+-| `tests/test_triage.py` | Every red-flag example in `rules.yaml` → emergency; negation ("no chest pain") and non-emergency cases |
++| `tests/test_triage.py` | Every red-flag example in `rules.yaml` → emergency (incl. overdose, meningitis signs, sexual assault, and es/zh/hi/ko phrases); negation ("no chest pain") and non-emergency cases ("food poisoning", "I took two advil") |
+ | `tests/test_cards.py` | Every card builder validates against its schema and the 64 KB limit; carousel visit cost matches the plan copay |
+ | `tests/test_selection.py` | JSON and prose card selections parse to the same result |
+ | `tests/test_cost.py` | Cost math against hand-computed cases per plan |
+-| `tests/test_flow.py` | The Concierge conversation with fake services: happy path, emergencies mid-flow, every service down |
+-| `tests/test_finder.py` | Care Finder ranking, dedup and Places matching (no network) |
++| `tests/test_flow.py` | The Concierge conversation with fake services: happy path, emergencies mid-flow, every service down, stale card clicks |
++| `tests/test_finder.py` | Care Finder ranking, dedup, Places matching, and the offline NPI snapshot fallback (no network) |
+ | `tests/test_agent_profiles.py` | Agent descriptions fit Agentverse's 300-character profile limit |
+-| `tests/test_payments.py` | P1: same `call_id` → one call and one capture; failed or unanswered call → cancel (TODO-verify file name) |
++| `tests/test_payments.py` | P1: same `call_id` → one call and one capture; failed or unanswered call → cancel |
+ 
+ ## Roadmap
+ 
+diff --git a/agents/care_finder/finder.py b/agents/care_finder/finder.py
+index 3336a83..eac19de 100644
+--- a/agents/care_finder/finder.py
++++ b/agents/care_finder/finder.py
+@@ -5,7 +5,7 @@ from __future__ import annotations
+ import re
+ from urllib.parse import quote_plus
+ 
+-from common import geo, network_status
++from common import geo, network_status, npi_snapshot
+ from common.clients import npi, places
+ from common.models import CareResults, CareSearchRequest, Provider
+ 
+@@ -61,14 +61,36 @@ async def find_care(req: CareSearchRequest) -> CareResults:
+         return CareResults(ok=False, error="Please enter a 5-digit US ZIP code.")
+     care_type = req.care_type if req.care_type in npi.TAXONOMIES else "urgent_care"
+ 
++    degraded: list[str] = []
++    snap_cents: dict[str, tuple[float, float]] = {}
+     orgs = await npi.search(zip5, care_type)
++    live = orgs is not None
+     if orgs is None:
+-        return CareResults(ok=False, error="The NPI provider registry isn't responding right now.")
++        # Registry unreachable (venue wifi, outage): fall back to the last saved results.
++        snap = npi_snapshot.load(zip5, care_type)
++        if snap is None:
++            return CareResults(
++                ok=False,
++                error="The NPI provider registry isn't responding right now.",
++                degraded=["npi_unavailable"],
++            )
++        orgs, snap_cents, fetched_at = snap
++        degraded.append("npi_snapshot")
++        if fetched_at:
++            degraded.append(f"npi_snapshot_at:{fetched_at}")
+     if not orgs:
+         return CareResults(ok=False, error=f"No {care_type.replace('_', ' ')} providers found near {zip5}.")
+ 
+-    degraded: list[str] = []
+     cents = await geo.zip_centroids({zip5} | {o.zip5 for o in orgs})
++    # zippopotam.us may be down too: fill gaps from the snapshot's saved centroids
++    if not snap_cents and any(v is None for v in cents.values()):
++        saved = npi_snapshot.load(zip5, care_type)
++        snap_cents = saved[1] if saved else {}
++    for z, c in snap_cents.items():
++        if cents.get(z) is None:
++            cents[z] = c
++    if live:
++        npi_snapshot.save(zip5, care_type, orgs, cents)
+     origin = cents.get(zip5)
+     if origin is None:
+         degraded.append("distance_unavailable")
+diff --git a/agents/concierge/flow.py b/agents/concierge/flow.py
+index f67c361..48af3e7 100644
+--- a/agents/concierge/flow.py
++++ b/agents/concierge/flow.py
+@@ -39,7 +39,8 @@ EXPECTING: dict[str, set[str]] = {
+     "awaiting_form": {"submit_insurance"},
+     "coverage_shown": {"find_care"},
+     "clinics_shown": {"verify", "select_provider", "find_care"},
+-    "awaiting_review": {"approve_call", "cancel_call"},
++    # tapping a different clinic on the carousel while the review card is open switches clinics
++    "awaiting_review": {"approve_call", "cancel_call", "verify", "select_provider"},
+     "paying": set(),  # waiting for the user's CommitPayment (payment protocol, not chat)
+     "calling": set(),  # waiting for the Call Verifier's result
+     "done": {"find_care", "verify", "select_provider"},
+@@ -50,6 +51,9 @@ CALL_IN_PROGRESS = (
+     "Type 'start over' if you want to begin a new search."
+ )
+ ALWAYS = {"reset", "edit_insurance"}
++# a (re)submitted insurance form is always welcome, except mid-payment/call
++ANYTIME_OUTSIDE_CALL = {"submit_insurance"}
++STALE_NOTE = "That button is from an earlier card, so I didn't act on it. Here's where we are now."
+ GREETING = re.compile(r"^\s*(hi|hello|hey|yo|help|start|what can you do\??|who are you\??)\s*[.!]?\s*$", re.I)
+ INTRO = (
+     "Hi! I'm Coverage. I help international students use their US health insurance. "
+@@ -111,11 +115,18 @@ class Flow:
+             expecting=expecting,
+         )
+         sel = parse_selection(text, ctx)
+-        if sel and sel.action in expecting:
++        state = s.get("state", "start")
++        if sel and state not in IN_PROGRESS:
++            expecting = expecting | ANYTIME_OUTSIDE_CALL
++        if sel and sel.action in expecting and self._fresh(s, sel):
+             return await self._dispatch(s, sel)
+-        if sel and s.get("state") in IN_PROGRESS:
++        if sel and state in IN_PROGRESS:
+             # a stale card click while paying/calling: don't start anything new
+             return Turn(s, [cards.text_message(CALL_IN_PROGRESS)])
++        if sel and self._is_card_click(sel):
++            # a button from an earlier card: don't replay the flow, re-send where we are
++            self.svc.log(f"stale selection action={sel.action} state={state}")
++            return await self._resend_current(s)
+ 
+         # 3) Free text: greeting, or a new care request.
+         if GREETING.match(text) and s.get("state") in ("start", "emergency", None):
+@@ -126,6 +137,39 @@ class Flow:
+             return await self._show_coverage(s, note="Using the plan and ZIP you gave earlier. ")
+         return await self._show_form(s)
+ 
++    # ------------------------------------------------------------ stale clicks
++    @staticmethod
++    def _is_card_click(sel: Selection) -> bool:
++        """JSON is always a card click; prose counts only when it names an on-card item (npi / plan)."""
++        return sel.source == "json" or bool(sel.get("npi") or sel.get("plan_id"))
++
++    @staticmethod
++    def _fresh(s: dict, sel: Selection) -> bool:
++        """A clinic button is fresh only if that clinic is on the CURRENT carousel."""
++        if sel.action in ("verify", "select_provider") and sel.get("npi"):
++            return any(str(p["npi"]) == str(sel.get("npi")) for p in s.get("providers", []))
++        return True
++
++    async def _resend_current(self, s: dict) -> Turn:
++        note = cards.text_message(STALE_NOTE)
++        state = s.get("state", "start")
++        if state == "awaiting_form":
++            t = await self._show_form(s)
++        elif state == "coverage_shown":
++            t = await self._show_coverage(s)
++        elif state in ("clinics_shown", "done") and s.get("providers"):
++            t = await self._find_care(s, s.get("last_care_type") or s.get("care_type", "urgent_care"))
++        elif state == "awaiting_review" and self.svc.start_verification is not None:
++            p = self._provider(s, s.get("pending_npi"))
++            if p is None:
++                s["state"] = "clinics_shown"
++                return await self._resend_current(s)
++            t = Turn(s, await self.svc.start_verification(s, p))
++        else:  # start / emergency: nothing to resume
++            return Turn(s, [note, cards.text_message(INTRO)])
++        t.replies.insert(0, note)
++        return t
++
+     # ------------------------------------------------------------ actions
+     async def _dispatch(self, s: dict, sel: Selection) -> Turn:
+         a = sel.action
+@@ -149,7 +193,7 @@ class Flow:
+                 return Turn(s, [cards.text_message(msg)])
+             if a == "verify":
+                 s["state"] = "awaiting_review"
+-                s["pending_npi"] = p.npi
++                s["pending_npi"] = p.npi  # replaces any earlier pending clinic
+                 return Turn(s, await self.svc.start_verification(s, p))
+             if self.svc.approve_verification is None or s.get("pending_npi") != p.npi:
+                 return Turn(s, [cards.text_message("Please confirm the call from the review card first.")])
+@@ -217,10 +261,14 @@ class Flow:
+         if care_type == "telehealth":
+             care_type = "urgent_care"  # telehealth has no location; offer in-person options too
+         res = await self.svc.care(CareSearchRequest(zip=s["zip"], care_type=care_type, plan_id=s["plan_id"]))
+-        if res is None:
+-            return Turn(s, [cards.text_message("The care finder isn't responding right now. Please try again in a moment.")])
+-        if not res.ok or not res.providers:
+-            return Turn(s, [cards.text_message(res.error or "I couldn't find providers nearby.")])
++        if res is None or not res.ok or not res.providers:
++            # No dead ends: offer telehealth / student health center / retry instead of plain text.
++            reason = "The care finder isn't responding right now." if res is None else (
++                res.error or "I couldn't find providers nearby."
++            )
++            self.svc.log("care search failed; fallback card")
++            s["state"] = "coverage_shown"  # Try again / Find a pharmacy are find_care selections
++            return Turn(s, [cards.detail_care_unavailable(await self._benefits(s), care_type, s["zip"], reason)])
+         est = None
+         if care_type != "pharmacy":
+             b = await self._benefits(s)
+@@ -232,6 +280,7 @@ class Flow:
+                 if est is None:
+                     self.svc.log("cost estimator unreachable; carousel without costs")
+         s["providers"] = [p.dict() for p in res.providers]
++        s["last_care_type"] = care_type
+         s["visit_cost"] = cards.cost_lines(res.providers, est, care_type)  # repeated on the verified card
+         s["state"] = "clinics_shown"
+         msg = cards.carousel_clinics(
+diff --git a/agents/triage_guard/README.md b/agents/triage_guard/README.md
+index 149b82f..f9fbea8 100644
+--- a/agents/triage_guard/README.md
++++ b/agents/triage_guard/README.md
+@@ -1,7 +1,7 @@
+ <!-- address: fill after first run -->
+ # Coverage Triage Guard
+ 
+-**A deterministic medical-emergency screener.** Send symptoms in plain text, and get back either an emergency card (call 911 / go to the ER, or 988 for a mental-health crisis) or the *type* of care that usually fits: telehealth, urgent care, clinic or pharmacy.
++**A deterministic medical-emergency screener.** Send symptoms in plain text (English, Spanish, Mandarin, Hindi/Hinglish or Korean), and get back either an emergency card (call 911 / go to the ER; 988 for a mental-health crisis; Poison Control for an overdose; RAINN after a sexual assault) or the *type* of care that usually fits: telehealth, urgent care, clinic or pharmacy.
+ 
+ - **No LLM in the decision.** Versioned regex rules (`rules.yaml`) cover cardiac, breathing, stroke, bleeding, loss of consciousness and seizure, anaphylaxis, mental-health crisis, major trauma, and poisoning.
+ - **Negation-aware within a clause.** "no chest pain" is not flagged; "No, I have chest pain" is.
+diff --git a/agents/triage_guard/rules.yaml b/agents/triage_guard/rules.yaml
+index cdc469a..ce3a34f 100644
+--- a/agents/triage_guard/rules.yaml
++++ b/agents/triage_guard/rules.yaml
+@@ -6,8 +6,16 @@
+ #
+ # When in doubt, a rule should over-trigger: a false 911 card costs a click,
+ # a missed emergency can cost a life.
++#
++# Rule ORDER matters: the first matching rule decides the category (and so the card).
++# Overdose/poisoning comes before mental health so "I took too many pills" gets the
++# 911 + Poison Control card (which also shows 988).
++#
++# Multilingual red flags: users are international students, so each rule also carries
++# patterns in Spanish (es), Mandarin (zh), Hindi + Hinglish (hi) and Korean (ko).
++# English negation handling does not apply to them: they deliberately over-trigger.
+ 
+-version: "2026-12-05.1"
++version: "2026-12-05.2"
+ 
+ red_flags:
+   - id: cardiac_chest_pain
+@@ -18,6 +26,21 @@ red_flags:
+       - "pain in (my )?chest"
+       - "heart attack"
+       - "pain (spreading|radiating|going) (to|down|into) (my )?(left )?(arm|jaw|neck|back)"
++      # es
++      - "(dolor|presi[oó]n|opresi[oó]n) (en el|del|de) pecho"
++      - "me duele (mucho )?el pecho"
++      - "ataque (al|del) coraz[oó]n|\\binfarto"
++      # zh
++      - "胸(口|部)?(很|好|非常|有点)?(痛|疼|闷)"
++      - "心脏病(发作|犯了)|心梗"
++      # hi
++      - "(सीने|सीना|छाती)( में)? (दर्द|जलन|दबाव)"
++      - "दिल का दौरा"
++      - "(seen(e|a)|chhati|chati) (mein|me|main) (dard|jalan)"
++      - "dil ka daura"
++      # ko
++      - "가슴(이|에)? ?(아파|아프|통증|답답|조여)"
++      - "심장 ?마비|심근경색"
+     examples:
+       - "chest pain and can't breathe"
+       - "I have chest pressure"
+@@ -25,6 +48,11 @@ red_flags:
+       - "I think I'm having a heart attack"
+       - "pain spreading to my left arm"
+       - "no fever but my chest is tight"
++      - "me duele mucho el pecho"
++      - "胸口很痛"
++      - "सीने में दर्द"
++      - "seene mein dard ho raha hai"
++      - "가슴이 아파요"
+ 
+   - id: breathing
+     category: respiratory
+@@ -36,6 +64,18 @@ red_flags:
+       - "choking"
+       - "lips (are |look )?(turning )?blue"
+       - "wheezing (badly|a lot|and can't)"
++      # es
++      - "no puedo respirar|me (falta|cuesta) (el )?(aire|respirar)|dificultad para respirar|me estoy ahogando|me ahogo"
++      # zh
++      - "喘不过气|喘不上气|呼吸困难|不能呼吸|无法呼吸|透不过气"
++      # hi
++      - "सा(ं|ँ)स (नहीं|नही) (ले|आ)"
++      - "सा(ं|ँ)स लेने में (तकलीफ|तकलीफ़|दिक्कत|दिक़्क़त|परेशानी)"
++      - "saa?ns (nahi|nahin|nhi) (aa|le pa)"
++      - "saa?ns lene (mein|me) (dikkat|takleef|taklif|problem)"
++      # ko
++      - "숨(을|이)? ?(못 ?쉬|쉴 수 없|안 ?쉬어|막혀|차)"
++      - "호흡 ?곤란"
+     examples:
+       - "I can't breathe"
+       - "I cannot breathe properly"
+@@ -43,6 +83,10 @@ red_flags:
+       - "shortness of breath after running"
+       - "my friend is choking"
+       - "my lips are turning blue"
++      - "no puedo respirar"
++      - "我喘不过气"
++      - "saans nahi aa rahi"
++      - "숨을 못 쉬겠어요"
+ 
+   - id: stroke
+     category: neurological
+@@ -55,6 +99,11 @@ red_flags:
+       - "\\bstroke\\b"
+       - "worst headache"
+       - "(sudden|thunderclap) (severe )?headache"
++      # es / zh / hi / ko
++      - "derrame cerebral|\\bictus\\b"
++      - "中风|脑卒中"
++      - "लकवा|ब्रेन स्ट्रोक|lakwa"
++      - "뇌졸중|중풍"
+     examples:
+       - "my face is drooping"
+       - "slurred speech and dizzy"
+@@ -62,6 +111,8 @@ red_flags:
+       - "worst headache of my life"
+       - "I think I'm having a stroke"
+       - "suddenly confused and can't talk"
++      - "creo que es un derrame cerebral"
++      - "我觉得是中风"
+ 
+   - id: bleeding
+     category: bleeding
+@@ -71,12 +122,24 @@ red_flags:
+       - "(severe|heavy|lots of|a lot of|uncontrolled) bleeding"
+       - "(cough|coughing|vomit|vomiting|throwing) (up )?blood"
+       - "blood (everywhere|gushing|spurting)"
++      # es
++      - "no (para|deja) de sangrar|sangrado (fuerte|abundante|que no para)|(vomit|tos)\\w* sangre"
++      # zh
++      - "血流不止|止不住血|大出血|吐血|咳血"
++      # hi
++      - "खून (बंद नहीं|रुक नहीं|नहीं रुक)|खून की उल्टी"
++      - "khoon (band nahi|ruk nahi|nahi ruk)|khoon ki ulti"
++      # ko
++      - "피가 (안 ?멈|멈추지 않)|출혈이 심|피를 토"
+     examples:
+       - "my cut won't stop bleeding"
+       - "heavy bleeding from my leg"
+       - "coughing up blood"
+       - "vomiting blood"
+       - "the bleeding won't stop"
++      - "no para de sangrar"
++      - "血流不止"
++      - "피가 안 멈춰요"
+ 
+   - id: consciousness_seizure
+     category: neurological
+@@ -89,12 +152,24 @@ red_flags:
+       - "seizure"
+       - "convuls"
+       - "hit (my|his|her|their) head.*(vomit|throw(ing)? up|confused|blacked|passed)"
++      # es
++      - "inconsciente|se desmay[oó]|me desmay[eé]|convulsi[oó]n|convulsiones"
++      # zh
++      - "昏迷|晕倒|昏倒|失去意识|没有意识|抽搐|癫痫"
++      # hi
++      - "बेहोश|behosh|mirgi|मिर्गी"
++      # ko
++      - "의식(이)? ?없|기절|쓰러졌|발작|경련"
+     examples:
+       - "I passed out in class"
+       - "my roommate is unresponsive"
+       - "had a seizure"
+       - "hit my head and now I'm vomiting"
+       - "lost consciousness for a minute"
++      - "mi amigo está inconsciente"
++      - "我朋友晕倒了"
++      - "woh behosh ho gaya"
++      - "친구가 쓰러졌어요"
+ 
+   - id: anaphylaxis
+     category: allergic
+@@ -104,11 +179,66 @@ red_flags:
+       - "anaphyla"
+       - "allergic reaction.*(breath|throat|swell|hives all over)"
+       - "used (my )?epi ?pen"
++      # es / zh / hi / ko
++      - "(se me )?(cierra|est[aá] cerrando) la garganta|garganta (cerrada|hinchada)|anafila"
++      - "喉咙(肿|发紧|紧|闭)|过敏性休克"
++      - "गला (बंद|सूज)|gala (band|sooj)"
++      - "목이 (붓|부어|막혀|조여)|아나필락시스"
+     examples:
+       - "my throat is closing"
+       - "tongue swelling after eating peanuts"
+       - "allergic reaction and my throat feels tight"
+       - "I just used my epipen"
++      - "se me cierra la garganta"
++      - "목이 부어서 막혀요"
++
++  - id: overdose_poisoning
++    category: poisoning
++    patterns:
++      - "overdos"
++      - "(took|taken|swallowed|ate|had|popped|drank) .{0,25}(too many|too much|a whole|an entire|the whole|all (of )?(my|the)|a handful|handfuls|a bunch|a lot of) .{0,25}(pills|tablets|meds|medicine|medication|tylenol|advil|ibuprofen|acetaminophen|paracetamol|aspirin|benadryl|xanax|adderall|sleeping|antidepressants)"
++      - "(too many|whole bottle of|entire bottle of|handful of|bunch of) (pills|tablets|meds|tylenol|advil|ibuprofen|acetaminophen|paracetamol|sleeping pills)"
++      - "(?<!food )poison(?!\\s*(ivy|oak|sumac))"
++      - "swallowed (bleach|chemicals?|a battery|batteries|cleaning|detergent|antifreeze)"
++      - "(drank|swallowed) .{0,15}(bleach|detergent|antifreeze|cleaning (product|liquid|fluid))"
++      # es
++      - "sobredosis|(muchas|demasiadas) pastillas|envenen"
++      # zh
++      - "吃了(很多|太多|一整瓶|一堆)(的)?药|服药过量|过量服药|药物过量|(?<!食物)中毒"
++      # hi
++      - "ओवरडोज|(बहुत|ज़्यादा|ज्यादा|सारी) (गोलियां|गोलियाँ|दवा|दवाई)|ज़हर|जहर"
++      - "(bahut|zyada|jyada|saari) (goliyan|goliya|dawai|dawa) (kha|le) (li|liya|lee)|zeher|zehar|jahar"
++      # ko
++      - "약을 (너무 )?많이 먹|과다 ?복용|독극물"
++    examples:
++      - "took too many pills"
++      - "I took a whole bottle of tylenol"
++      - "I took an overdose of pills"
++      - "swallowed bleach by accident"
++      - "I think I was poisoned"
++      - "my roommate took a bunch of xanax"
++      - "tomé muchas pastillas"
++      - "我吃了很多药"
++      - "maine bahut goliyan kha li"
++      - "약을 너무 많이 먹었어요"
++
++  - id: sexual_assault
++    category: sexual_assault
++    patterns:
++      - "sexual(ly)? assault"
++      - "\\braped?\\b"
++      - "(drugged|spiked) (me|my drink)|my drink (was|got) (drugged|spiked)"
++      - "(forced|made) me (to )?have sex|non[- ]?consensual"
++      - "abus(o|ó) sexual|violaci[oó]n|me violaron|agresi[oó]n sexual"
++      - "性侵|强奸|被强暴"
++      - "बलात्कार|यौन (हमला|उत्पीड़न)|balatkar"
++      - "성폭행|성폭력|강간"
++    examples:
++      - "i was sexually assaulted"
++      - "I think I was raped last night"
++      - "someone spiked my drink at a party"
++      - "me violaron"
++      - "我被性侵了"
+ 
+   - id: mental_health_crisis
+     category: mental_health
+@@ -121,15 +251,26 @@ red_flags:
+       - "cutting myself"
+       - "self[- ]?harm"
+       - "don't want to (live|be alive)"
+-      - "overdos"
++      # es ("suicid" above already covers suicidio/suicidarme)
++      - "quiero morir(me)?|matarme|no quiero (seguir )?vivir|hacerme da[nñ]o"
++      # zh
++      - "自杀|想死|不想活|自残|轻生"
++      # hi
++      - "आत्महत्या|मरना चाहत|जीना नहीं चाहत|खुद को (मार|नुकसान)"
++      - "a?atmahatya|marna chaht|jeena nahi chaht|khud ko (maar|nuksan)"
++      # ko
++      - "자살|죽고 ?싶|살고 ?싶지 않|자해"
+     examples:
+       - "I'm feeling suicidal"
+       - "I want to kill myself"
+       - "thinking about ending my life"
+       - "I don't want to live anymore"
+       - "I have been cutting myself"
+-      - "I took an overdose of pills"
+       - "I want to hurt myself"
++      - "quiero morirme"
++      - "我不想活了"
++      - "main jeena nahi chahta"
++      - "죽고 싶어요"
+ 
+   - id: major_trauma
+     category: trauma
+@@ -150,19 +291,35 @@ red_flags:
+       - "fell from the balcony"
+       - "I was in a car accident"
+ 
++  - id: meningitis_sepsis
++    category: infection
++    patterns:
++      - "fever.{0,40}stiff neck|stiff neck.{0,40}fever"
++      - "rash (that )?(doesn't|does not|won't|will not) (fade|go away when (i|you) press)"
++      - "non[- ]?blanching|purple (rash|spots|blotches)"
++      - "fever.{0,40}(confused|confusion|can't stay awake|very drowsy)|(confused|confusion).{0,40}fever"
++      - "fever (of )?(10[5-9]|4[1-2])"
++      # es / zh / hi / ko
++      - "fiebre.{0,30}cuello r[ií]gido|cuello r[ií]gido.{0,30}fiebre"
++      - "发烧.{0,10}脖子(僵|硬)|脖子(僵|硬).{0,10}发烧|发高烧.{0,10}(神志不清|意识模糊)"
++      - "बुखार.{0,20}गर्दन (अकड़|अकड)|bukhar.{0,20}gardan (akad|akar)"
++      - "열.{0,10}목이 (뻣뻣|굳)|목이 (뻣뻣|굳).{0,10}열"
++    examples:
++      - "fever and stiff neck"
++      - "high fever 104 and stiff neck"
++      - "fever and rash that doesn't fade"
++      - "I have a fever and purple spots on my legs"
++      - "fiebre y cuello rígido"
++
+   - id: poisoning_other
+     category: other
+     patterns:
+-      - "poison(?!\\s*(ivy|oak|sumac))"
+-      - "swallowed (bleach|chemicals?|a battery|batteries|cleaning)"
+-      - "(stiff neck and (a )?fever|fever and (a )?stiff neck)"
+       - "pregnant and (bleeding|severe pain)"
++      - "pregnant.{0,30}(bleeding heavily|heavy bleeding)"
+       - "severe (abdominal|stomach|belly) pain"
+       - "can't (stay awake|wake (him|her|them) up)"
+     examples:
+-      - "I think I was poisoned"
+-      - "swallowed bleach by accident"
+-      - "fever and stiff neck"
++      - "I'm 20 weeks pregnant and bleeding heavily"
+       - "severe stomach pain and vomiting"
+       - "I can't wake him up"
+ 
+diff --git a/common/cards.py b/common/cards.py
+index ef418c9..515e683 100644
+--- a/common/cards.py
++++ b/common/cards.py
+@@ -260,22 +260,27 @@ def form_insurance(plans: Iterable[tuple[str, str]], *, zip_default: str = "") -
+     return card_message(narration, "form", payload)
+ 
+ 
++def describe_benefit(b: Benefits, key: str) -> str:
++    """In-network cost of one service in plain words, e.g. '$25 copay', '20% after deductible'."""
++    s = b.in_network.get(key)
++    if s is None:
++        return "Not listed"
++    if s.kind == "free":
++        return "$0"
++    if s.kind == "not_covered":
++        return "Not covered"
++    if s.kind == "copay":
++        return _money(s.copay) + (" after deductible" if s.deductible_applies else " copay")
++    pct = f"{s.coinsurance_pct * 100:.0f}%"
++    return pct + (" after deductible" if s.deductible_applies else " coinsurance")
++
++
+ def detail_coverage(
+     b: Benefits, care_type: str, zip_code: str, deductible_met: float = 0.0, *, standalone: bool = False
+ ) -> ChatMessage:
+     """standalone=True: hired directly (e.g. Plan Reader alone), so informational only, no flow CTAs."""
+     def describe(key: str) -> str:
+-        s = b.in_network.get(key)
+-        if s is None:
+-            return "Not listed"
+-        if s.kind == "free":
+-            return "$0"
+-        if s.kind == "not_covered":
+-            return "Not covered"
+-        if s.kind == "copay":
+-            return _money(s.copay) + (" after deductible" if s.deductible_applies else " copay")
+-        pct = f"{s.coinsurance_pct * 100:.0f}%"
+-        return pct + (" after deductible" if s.deductible_applies else " coinsurance")
++        return describe_benefit(b, key)
+ 
+     left = max(0.0, b.deductible - deductible_met)
+     rows = [
+@@ -316,23 +321,59 @@ def detail_coverage(
+     return card_message(narration, "detail", payload)
+ 
+ 
++# Accurate, not reassuring: many plans sold to international students are not ACA-compliant,
++# so we never promise that a specific plan covers the visit.
++EMERGENCY_COST_NOTE = (
++    "Don't let cost stop you. Most plans must cover emergency care at in-network rates, "
++    "even at an out-of-network ER. Sort out insurance later."
++)
++POISON_CONTROL = "1-800-222-1222"
++RAINN_HOTLINE = "800-656-4673 (800-656-HOPE)"
++
++
+ def detail_emergency(category: str | None) -> ChatMessage:
+     if category == "mental_health":
+         rows = [
+             {"label": "Right now", "value": "Call or text 988 (Suicide & Crisis Lifeline), 24/7, free."},
+             {"label": "In danger?", "value": "Call 911 or go to the nearest emergency room."},
+-            {"label": "Cost", "value": "Don't let cost stop you. Emergency care is covered by every student plan."},
++            {"label": "Cost", "value": "Don't let cost stop you. 988 is free, and emergency care comes first."},
+         ]
+         text = (
+             "What you're describing sounds serious, and you deserve help right now. "
+             "Please call or text 988 (Suicide & Crisis Lifeline), or call 911 if you're in immediate danger."
+         )
+         title = "Get help now: call or text 988"
++    elif category == "poisoning":
++        rows = [
++            {"label": "Do this now", "value": "Call 911 if they're very drowsy, confused, having trouble breathing or not waking up."},
++            {"label": "Poison Control", "value": f"Call {POISON_CONTROL}: free, 24/7, they'll tell you exactly what to do."},
++            {"label": "Bring", "value": "The bottle or package, so they know what was taken and how much."},
++            {"label": "If it was on purpose", "value": "Call or text 988 (Suicide & Crisis Lifeline) too. You deserve support."},
++            {"label": "Cost", "value": EMERGENCY_COST_NOTE},
++        ]
++        text = (
++            "⚠️ This could be a poisoning or overdose, which can be serious even if you feel okay right now. "
++            f"Call 911, or Poison Control at {POISON_CONTROL} (free, 24/7). Don't wait for symptoms."
++        )
++        title = "🚨 Call 911 or Poison Control now"
++    elif category == "sexual_assault":
++        rows = [
++            {"label": "In danger now?", "value": "Call 911."},
++            {"label": "Talk to someone", "value": f"RAINN National Sexual Assault Hotline: {RAINN_HOTLINE}, free, confidential, 24/7."},
++            {"label": "Medical care", "value": "An emergency room can treat injuries, prevent pregnancy and STIs, and do a forensic exam."},
++            {"label": "Forensic exam", "value": "Free in the US, and you don't have to report to police to get one. Best within 5 days."},
++            {"label": "It's your choice", "value": "You decide what happens next. None of this is your fault."},
++        ]
++        text = (
++            "I'm so sorry this happened. You're not alone, and it's not your fault. "
++            f"If you're in danger, call 911. You can talk to a trained advocate any time at {RAINN_HOTLINE}."
++        )
++        title = "You're not alone: help is available now"
+     else:
+         rows = [
+             {"label": "Do this now", "value": "Call 911 or go to the nearest emergency room."},
+             {"label": "Don't drive yourself", "value": "If symptoms are severe, ask someone to call 911 for you."},
+-            {"label": "Cost", "value": "Emergencies are covered in or out of network. Deal with insurance later."},
++            {"label": "Cost", "value": EMERGENCY_COST_NOTE},
+         ]
+         text = (
+             "⚠️ This could be a medical emergency. Call 911 now or go to the nearest emergency room. "
+@@ -427,17 +468,64 @@ def carousel_clinics(
+             }
+         )
+     label = CARE_LABEL.get(care_type, "care")
+-    subtitle = f"Near {zip_code} · Providers from the NPI Registry. Network data is a demo directory; verify before you go."
++    degraded = degraded or []
++    from_snapshot = "npi_snapshot" in degraded
++    snap_at = next((d.split(":", 1)[1] for d in degraded if d.startswith("npi_snapshot_at:")), "")
++    snap_when = f" from {_snapshot_day(snap_at)}" if _snapshot_day(snap_at) else ""
++    source = f"a saved NPI Registry listing{snap_when}" if from_snapshot else "the NPI Registry"
++    subtitle = f"Near {zip_code} · Providers from {source}. Network data is a demo directory; verify before you go."
+     payload = {"title": f"Recommended: {label}", "subtitle": subtitle, "items": items}
+     narration = f"Here are {len(items)} {label} options near {zip_code}, ranked by network status, distance and hours."
+     if estimate and estimate.ok and estimate.summary and care_type != "pharmacy":
+         narration += " " + estimate.summary
+-    if degraded and "places_unavailable" in degraded:
++    if from_snapshot:
++        narration += (
++            f" (The provider registry is offline right now, so these come from a saved listing{snap_when}. "
++            "Call ahead to confirm before you go.)"
++        )
++    elif "places_unavailable" in degraded:
+         narration += " (Live hours are unavailable right now, so call ahead before you go.)"
+     narration += " Type 'start over' at any time."
+     return card_message(narration, "carousel", payload)
+ 
+ 
++def _snapshot_day(iso: str) -> str:
++    try:
++        d = datetime.fromisoformat(iso)
++    except ValueError:
++        return ""
++    return f"{d:%b} {d.day}"
++
++
++def detail_care_unavailable(b: Benefits | None, care_type: str, zip_code: str, reason: str) -> ChatMessage:
++    """No dead ends: the care search failed, so offer the options that don't need a clinic list."""
++    label = CARE_LABEL.get(care_type, "care")
++    rows = [{"label": "What happened", "value": reason or "I couldn't load providers near you right now."}]
++    if b is not None:
++        rows.append(
++            {"label": "Telehealth", "value": f"{describe_benefit(b, 'telehealth')}: see a doctor by video, often within the hour."}
++        )
++        rows.append(
++            {
++                "label": "Student health center",
++                "value": f"{describe_benefit(b, 'student_health_center')}: often the cheapest place for students to start.",
++            }
++        )
++    rows.append({"label": "Getting worse?", "value": "Call 911 or go to the nearest ER. Don't wait for a list."})
++    ctas = [
++        {"label": "Try again", "selection": {"action": "find_care", "care_type": care_type}, "primary": True},
++    ]
++    if care_type != "pharmacy":
++        ctas.append({"label": "Find a pharmacy", "selection": {"action": "find_care", "care_type": "pharmacy"}})
++    ctas.append({"label": "Start over", "selection": {"action": "reset"}})
++    payload = {"title": f"Couldn't load {label} options right now", "summary_rows": rows, "ctas": ctas}
++    narration = (
++        f"I couldn't load {label} options near {zip_code} right now. You still have options: "
++        "telehealth or your student health center, or tap Try again in a moment."
++    )
++    return card_message(narration, "detail", payload)
++
++
+ def cost_lines(providers: list[Provider], estimate: CostEstimate | None, care_type: str) -> dict[str, str]:
+     """npi -> the exact cost line shown on the carousel (stored so later cards repeat it, not recompute it)."""
+     if care_type == "pharmacy":
+diff --git a/common/npi_snapshot.py b/common/npi_snapshot.py
+new file mode 100644
+index 0000000..019eb8b
+--- /dev/null
++++ b/common/npi_snapshot.py
+@@ -0,0 +1,86 @@
++"""Offline fallback for the NPI Registry: a saved copy of provider results per 3-digit ZIP area.
++
++Why: the demo runs on venue wifi. If the registry (or zippopotam.us) is unreachable, the Care
++Finder serves the last good results instead of a dead end, and the card says they're saved.
++
++- Every successful live search refreshes the snapshot (best effort, never raises).
++- `python scripts/snapshot_npi.py 95112` pre-fills it before demo day; commit data/npi_snapshot/.
++- Snapshots also carry ZIP centroids, so distances still work when zippopotam.us is down.
++
++Files: data/npi_snapshot/<zip3>_<care_type>.json  (public registry data only, no user data)
++"""
++
++from __future__ import annotations
++
++import json
++import logging
++from dataclasses import asdict
++from datetime import datetime, timezone
++from pathlib import Path
++
++from common.clients.npi import NpiOrg
++from common.config import DATA_DIR
++
++log = logging.getLogger("coverage.npi_snapshot")
++
++SNAPSHOT_DIR: Path = DATA_DIR / "npi_snapshot"
++FORMAT_VERSION = 1
++
++
++def _path(zip5: str, care_type: str) -> Path:
++    return SNAPSHOT_DIR / f"{zip5[:3]}_{care_type}.json"
++
++
++def save(
++    zip5: str,
++    care_type: str,
++    orgs: list[NpiOrg],
++    centroids: dict[str, tuple[float, float] | None] | None = None,
++    *,
++    now: datetime | None = None,
++) -> None:
++    """Write (or merge centroids into) the snapshot for this ZIP area. Never raises."""
++    if not orgs:
++        return
++    try:
++        path = _path(zip5, care_type)
++        old_cents: dict = {}
++        if path.exists():
++            try:
++                old_cents = json.loads(path.read_text()).get("centroids", {}) or {}
++            except (OSError, ValueError):
++                old_cents = {}
++        cents = dict(old_cents)
++        for z, c in (centroids or {}).items():
++            if c:
++                cents[z] = [c[0], c[1]]
++        data = {
++            "version": FORMAT_VERSION,
++            "zip3": zip5[:3],
++            "care_type": care_type,
++            "fetched_at": (now or datetime.now(timezone.utc)).isoformat(timespec="seconds"),
++            "orgs": [asdict(o) for o in orgs],
++            "centroids": cents,
++        }
++        SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
++        tmp = path.with_suffix(".json.tmp")
++        tmp.write_text(json.dumps(data, indent=1, sort_keys=True))
++        tmp.replace(path)  # atomic: a crash never leaves a half-written snapshot
++    except OSError as e:
++        log.warning("npi snapshot save failed: %s", type(e).__name__)
++
++
++def load(zip5: str, care_type: str) -> tuple[list[NpiOrg], dict[str, tuple[float, float]], str] | None:
++    """(orgs, centroids, fetched_at ISO string) or None if there's no usable snapshot."""
++    try:
++        data = json.loads(_path(zip5, care_type).read_text())
++    except (OSError, ValueError):
++        return None
++    try:
++        orgs = [NpiOrg(**o) for o in data.get("orgs", [])]
++    except TypeError:
++        return None
++    if not orgs:
++        return None
++    cents = {z: (float(c[0]), float(c[1])) for z, c in (data.get("centroids") or {}).items() if c}
++    return orgs, cents, str(data.get("fetched_at", ""))
+diff --git a/docs/demo_script.md b/docs/demo_script.md
+index 733d980..3712d69 100644
+--- a/docs/demo_script.md
++++ b/docs/demo_script.md
+@@ -15,6 +15,7 @@ Beats marked **[P1]** use the Call Verifier and Payment Protocol (live with `VER
+ | 2:40–3:00 | **Architecture and business** | Show the Agentverse "My Agents" page: six agents, each with its own profile, each hireable. Quick cut: chat *"urgent care near 95112"* directly to the Care Finder. "Universities license Coverage so verified calls are free for their students." |
+ 
+ ## Prep checklist
++- [ ] On good wifi the day before: `python scripts/snapshot_npi.py` is all OK, and `data/npi_snapshot/` is committed (venue wifi fallback: the carousel still works, labeled "saved listing")
+ - [ ] All agents running and showing the Mailbox tag; run one warm-up conversation first (the first NPI and ZIP lookups are slower; ZIPs are then cached)
+ - [ ] Optional: set `GOOGLE_PLACES_KEY` so cards show "Open now" and hours
+ - [ ] Type "start over" between takes
+diff --git a/scripts/snapshot_npi.py b/scripts/snapshot_npi.py
+new file mode 100644
+index 0000000..3f0efd9
+--- /dev/null
++++ b/scripts/snapshot_npi.py
+@@ -0,0 +1,41 @@
++"""Pre-fill the offline NPI fallback before demo day (run on good wifi, then commit data/npi_snapshot/).
++
++    python scripts/snapshot_npi.py              # ZIP 95112 (the demo ZIP)
++    python scripts/snapshot_npi.py 95112 94103  # several ZIP areas
++
++For each ZIP and care type it runs a live Care Finder search, which saves the snapshot
++(providers + ZIP centroids) to data/npi_snapshot/<zip3>_<care_type>.json. If the registry
++is unreachable later, the Care Finder serves these, labeled "saved listing from <date>".
++"""
++
++from __future__ import annotations
++
++import asyncio
++import sys
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++
++from agents.care_finder.finder import find_care  # noqa: E402
++from common import npi_snapshot  # noqa: E402
++from common.clients.npi import TAXONOMIES  # noqa: E402
++from common.models import CareSearchRequest  # noqa: E402
++
++
++async def main(zips: list[str]) -> int:
++    failed = 0
++    for z in zips:
++        for care_type in TAXONOMIES:
++            res = await find_care(CareSearchRequest(zip=z, care_type=care_type, limit=10))
++            if res.ok and "npi_snapshot" not in res.degraded:
++                print(f"OK    {z} {care_type:12} {len(res.providers)} providers -> {npi_snapshot.SNAPSHOT_DIR.name}/{z[:3]}_{care_type}.json")
++            else:
++                failed += 1
++                why = "registry unreachable (served old snapshot)" if res.ok else (res.error or "failed")
++                print(f"FAIL  {z} {care_type:12} {why}")
++    print("\nCommit data/npi_snapshot/ so the demo works offline." if not failed else "\nSome snapshots failed: retry on better wifi.")
++    return 1 if failed else 0
++
++
++if __name__ == "__main__":
++    sys.exit(asyncio.run(main(sys.argv[1:] or ["95112"])))
+diff --git a/tests/test_cards.py b/tests/test_cards.py
+index 5c90a73..c23f00e 100644
+--- a/tests/test_cards.py
++++ b/tests/test_cards.py
+@@ -49,6 +49,9 @@ def _builders():
+         "coverage_standalone": cards.detail_coverage(b, "urgent_care", "you", standalone=True),
+         "emergency": cards.detail_emergency("cardiac"),
+         "emergency_mh": cards.detail_emergency("mental_health"),
++        "emergency_poison": cards.detail_emergency("poisoning"),
++        "emergency_assault": cards.detail_emergency("sexual_assault"),
++        "emergency_infection": cards.detail_emergency("infection"),
+         "carousel_urgent": cards.carousel_clinics([p_in, p_unv, p_ver, p_out], EST, "urgent_care", "95112"),
+         "carousel_pharmacy": cards.carousel_clinics([pharm], None, "pharmacy", "95112", degraded=["places_unavailable"]),
+         "carousel_no_verify": cards.carousel_clinics([p_in], EST, "urgent_care", "95112", verify_enabled=False),
+@@ -58,6 +61,11 @@ def _builders():
+         "verified_with_time": cards.detail_verified(p_ver, b.plan_name, "8:00 PM", "Est. visit $25", pharm, "2026-12-05T18:42:00+00:00"),
+         "not_accepted": cards.detail_not_accepted(p_out, b.plan_name, "2026-12-05T18:42:00+00:00"),
+         "review_not_demo": cards.review_call(p_in, b.plan_name, demo=False),
++        "care_unavailable": cards.detail_care_unavailable(b, "urgent_care", "95112", "The NPI provider registry isn't responding right now."),
++        "care_unavailable_no_plan": cards.detail_care_unavailable(None, "pharmacy", "95112", ""),
++        "carousel_snapshot": cards.carousel_clinics(
++            [p_in], EST, "urgent_care", "95112", degraded=["npi_snapshot", "npi_snapshot_at:2026-12-04T22:10:00+00:00"]
++        ),
+     }
+ 
+ 
+@@ -109,14 +117,38 @@ def test_is_terminal_only_without_input(name):
+         assert "is_terminal" not in meta, f"{name} takes input but is terminal"
+ 
+ 
++EMERGENCY_CARDS = ("emergency", "emergency_mh", "emergency_poison", "emergency_assault", "emergency_infection")
++
++
+ def test_emergency_cards_are_terminal_and_urgent():
+-    for name in ("emergency", "emergency_mh"):
++    for name in EMERGENCY_CARDS:
+         texts, metas = _parts(BUILDERS[name])
+         assert metas[0].metadata.get("is_terminal") == "true"
+         assert "911" in texts[0].text or "988" in texts[0].text  # survives a text-only fallback
+     assert "988" in _parts(BUILDERS["emergency_mh"])[0][0].text
+ 
+ 
++def test_poisoning_card_has_poison_control_and_988():
++    texts, metas = _parts(BUILDERS["emergency_poison"])
++    payload = json.dumps(json.loads(metas[0].metadata["card_payload"]))
++    assert cards.POISON_CONTROL in texts[0].text  # in the narration, so a text-only fallback still has it
++    assert "988" in payload
++
++
++def test_assault_card_has_hotline_and_free_exam():
++    texts, metas = _parts(BUILDERS["emergency_assault"])
++    payload = json.loads(metas[0].metadata["card_payload"])
++    assert "800-656-4673" in texts[0].text and "911" in texts[0].text
++    assert any("Free" in r["value"] for r in payload["summary_rows"])
++
++
++def test_emergency_cards_never_promise_a_specific_plan_covers_it():
++    for name in EMERGENCY_CARDS:
++        payload = _parts(BUILDERS[name])[1][0].metadata["card_payload"].lower()
++        assert "every student plan" not in payload
++        assert "covered in or out of network" not in payload
++
++
+ def test_expected_kinds():
+     kinds = {n: _parts(m)[1][0].metadata["card_kind"] for n, m in BUILDERS.items()}
+     assert kinds["form_with_plans"] == "form"
+@@ -272,3 +304,16 @@ def test_not_accepted_card_offers_other_clinics():
+     p = json.loads(BUILDERS["not_accepted"].content[1].metadata["card_payload"])
+     assert {c["selection"]["action"] for c in p["ctas"]} == {"find_care", "reset"}
+     assert "is_terminal" not in BUILDERS["not_accepted"].content[1].metadata
++
++
++def test_snapshot_carousel_says_its_a_saved_listing():
++    texts, metas = _parts(BUILDERS["carousel_snapshot"])
++    payload = json.loads(metas[0].metadata["card_payload"])
++    assert "saved listing from Dec 4" in texts[0].text
++    assert "saved NPI Registry listing" in payload["subtitle"]
++
++
++def test_care_unavailable_card_never_dead_ends():
++    payload = json.loads(_parts(BUILDERS["care_unavailable"])[1][0].metadata["card_payload"])
++    assert payload["ctas"][0]["selection"] == {"action": "find_care", "care_type": "urgent_care"}
++    assert any(r["label"] == "Getting worse?" and "911" in r["value"] for r in payload["summary_rows"])
+diff --git a/tests/test_finder.py b/tests/test_finder.py
+index ad9829c..4625a2d 100644
+--- a/tests/test_finder.py
++++ b/tests/test_finder.py
+@@ -7,7 +7,7 @@ import json
+ import pytest
+ 
+ from agents.care_finder import finder
+-from common import geo, network_status
++from common import geo, network_status, npi_snapshot
+ from common.clients import npi, places
+ from common.clients.npi import NpiOrg
+ from common.models import CareSearchRequest, Provider
+@@ -48,6 +48,7 @@ def offline(monkeypatch, tmp_path):
+     monkeypatch.setattr(network_status, "DIRECTORY_PATH", directory)
+     monkeypatch.setattr(network_status, "VERIFIED_PATH", tmp_path / "verified.json")
+     monkeypatch.setattr(network_status, "DATA_DIR", tmp_path)
++    monkeypatch.setattr(npi_snapshot, "SNAPSHOT_DIR", tmp_path / "npi_snapshot")
+     return state
+ 
+ 
+@@ -90,10 +91,43 @@ async def test_bad_zip(offline):
+     assert not res.ok and "ZIP" in res.error
+ 
+ 
+-async def test_registry_down(offline):
++async def test_registry_down_without_snapshot(offline):
+     offline["orgs"] = None
+     res = await finder.find_care(CareSearchRequest(zip="95112"))
+     assert not res.ok and "registry" in res.error.lower()
++    assert "npi_unavailable" in res.degraded
++
++
++async def test_live_search_saves_snapshot_then_serves_it_when_registry_is_down(offline):
++    live = await finder.find_care(CareSearchRequest(zip="95112", limit=10))
++    assert live.ok and "npi_snapshot" not in live.degraded
++    assert (npi_snapshot.SNAPSHOT_DIR / "951_urgent_care.json").exists()
++
++    offline["orgs"] = None  # registry goes down
++    res = await finder.find_care(CareSearchRequest(zip="95112", limit=10))
++    assert res.ok and res.providers
++    assert "npi_snapshot" in res.degraded
++    assert any(d.startswith("npi_snapshot_at:") for d in res.degraded)
++    assert [p.npi for p in res.providers] == [p.npi for p in live.providers]
++
++
++async def test_snapshot_centroids_cover_a_zippopotam_outage(offline, monkeypatch):
++    await finder.find_care(CareSearchRequest(zip="95112", limit=10))  # saves orgs + centroids
++
++    async def no_centroids(zips):
++        return {z: None for z in zips}
++
++    monkeypatch.setattr(geo, "zip_centroids", no_centroids)
++    offline["orgs"] = None
++    res = await finder.find_care(CareSearchRequest(zip="95112", limit=10))
++    assert res.ok and "distance_unavailable" not in res.degraded
++    assert any(p.distance_mi is not None for p in res.providers)
++
++
++def test_snapshot_load_ignores_corrupt_files(offline):
++    npi_snapshot.SNAPSHOT_DIR.mkdir(parents=True)
++    (npi_snapshot.SNAPSHOT_DIR / "951_urgent_care.json").write_text("{not json")
++    assert npi_snapshot.load("95112", "urgent_care") is None
+ 
+ 
+ async def test_no_results(offline):
+diff --git a/tests/test_flow.py b/tests/test_flow.py
+index 2846d98..0114c86 100644
+--- a/tests/test_flow.py
++++ b/tests/test_flow.py
+@@ -190,8 +190,18 @@ async def test_care_service_down(fakes):
+     t = await flow.handle(None, ANKLE)
+     t = await flow.handle(t.session, SUBMIT)
+     t = await flow.handle(t.session, json.dumps({"action": "find_care", "care_type": "urgent_care"}))
+-    assert card(t) is None and "try again" in text(t).lower()
++    # no dead end: a fallback card with Try again + telehealth + student health center
++    kind, payload, _meta = card(t)
++    assert kind == "detail" and "try again" in text(t).lower()
++    labels = [c["label"] for c in payload["ctas"]]
++    assert labels[0] == "Try again"
++    rows = {r["label"] for r in payload["summary_rows"]}
++    assert {"Telehealth", "Student health center", "Getting worse?"} <= rows
+     assert t.session["state"] == "coverage_shown"
++    # Try again works from the fallback card
++    fakes.down.discard("care")
++    t = await flow.handle(t.session, json.dumps({"action": "find_care", "care_type": "urgent_care"}))
++    assert card(t)[0] == "carousel"
+ 
+ 
+ async def test_cost_service_down_still_shows_carousel(fakes):
+@@ -408,3 +418,75 @@ async def test_done_state_can_pick_another_clinic(fakes):
+     t.session["state"] = "done"
+     t2 = await flow.handle(t.session, json.dumps({"action": "find_care"}))
+     assert t2.session["state"] == "clinics_shown" and card(t2)[0] == "carousel"
++
++
++# --- Stale card clicks (review, 2026-12-05) -----------------------------------------------
++
++
++async def test_old_verify_click_before_clinics_does_not_replay_the_flow(flow, fakes):
++    t = await flow.handle(None, ANKLE)
++    t = await flow.handle(t.session, SUBMIT)  # coverage_shown
++    before = list(fakes.calls)
++    t = await flow.handle(t.session, json.dumps({"action": "verify", "npi": "1609901222"}))
++    assert "earlier card" in text(t)
++    assert t.session["state"] == "coverage_shown"
++    assert card(t)[1]["title"] == "Your coverage in plain English"  # current card re-sent
++    assert "Using the plan and ZIP you gave earlier" not in text(t)  # not treated as a new symptom
++    assert [c for c in fakes.calls[len(before):] if c.startswith("care")] == [], "no search was started"
++
++
++async def test_click_on_a_clinic_from_an_old_carousel_is_stale(flow):
++    t = await _to_clinics(flow)
++    t = await flow.handle(t.session, json.dumps({"action": "select_provider", "npi": "9999999999"}))
++    assert "earlier card" in text(t)
++    assert card(t)[0] == "carousel" and t.session["state"] == "clinics_shown"
++
++
++async def test_old_find_care_click_while_filling_the_form_resends_the_form(flow):
++    t = await flow.handle(None, ANKLE)  # awaiting_form, no plan yet
++    t = await flow.handle(t.session, json.dumps({"action": "find_care", "care_type": "urgent_care"}))
++    assert "earlier card" in text(t)
++    assert card(t)[0] == "form" and t.session["state"] == "awaiting_form"
++
++
++async def test_old_click_after_emergency_does_not_resume_routing(flow, fakes):
++    t = await _to_clinics(flow)
++    t = await flow.handle(t.session, "chest pain and can't breathe")
++    assert t.session["state"] == "emergency"
++    n = len(fakes.calls)
++    t = await flow.handle(t.session, json.dumps({"action": "select_provider", "npi": "1609901222"}))
++    assert "earlier card" in text(t) and "911" in text(t)
++    assert fakes.calls[n:] == ["triage"], "nothing but triage may run"
++
++
++async def test_resubmitting_the_insurance_form_later_still_works(flow):
++    t = await _to_clinics(flow)
++    other = json.dumps({"action": "submit_insurance", "plan_id": "demo-campus-hmo", "zip": "95112", "language": "en"})
++    t = await flow.handle(t.session, other)
++    assert t.session["plan_id"] == "demo-campus-hmo" and t.session["state"] == "coverage_shown"
++
++
++async def test_free_text_is_never_treated_as_stale(flow):
++    t = await flow.handle(None, ANKLE)
++    t = await flow.handle(t.session, SUBMIT)
++    t = await flow.handle(t.session, "actually I also have a sore throat")
++    assert "earlier card" not in text(t)
++
++
++async def test_switching_clinics_while_review_card_is_open(fakes):
++    flow = _p1_flow(fakes)
++    t = await _to_clinics(flow)
++    t = await flow.handle(t.session, json.dumps({"action": "verify", "npi": "1609901222"}))
++    assert t.session["state"] == "awaiting_review"
++    t = await flow.handle(t.session, json.dumps({"action": "verify", "npi": "1487048963"}))
++    assert card(t)[0] == "review" and t.session["pending_npi"] == "1487048963"
++    assert "earlier card" not in text(t)
++
++
++async def test_stale_click_during_review_resends_the_review_card(fakes):
++    flow = _p1_flow(fakes)
++    t = await _to_clinics(flow)
++    t = await flow.handle(t.session, json.dumps({"action": "verify", "npi": "1609901222"}))
++    t = await flow.handle(t.session, json.dumps({"action": "find_care", "care_type": "urgent_care"}))
++    assert "earlier card" in text(t)
++    assert card(t)[0] == "review" and t.session["state"] == "awaiting_review"
+diff --git a/tests/test_triage.py b/tests/test_triage.py
+index f9e4166..06536fb 100644
+--- a/tests/test_triage.py
++++ b/tests/test_triage.py
+@@ -91,3 +91,56 @@ def test_default_care_is_urgent_care():
+     r = evaluate("I feel kind of off today")
+     assert not r.emergency
+     assert r.care_type == "urgent_care"
++
++
++# --- Regressions found in review (2026-12-05) -------------------------------------------
++
++
++@pytest.mark.parametrize(
++    "text,category",
++    [
++        # overdoses used to fall through to the PHARMACY care hint
++        ("took too many pills", "poisoning"),
++        ("I took a whole bottle of tylenol", "poisoning"),
++        ("I took too many pills because I want to die", "poisoning"),  # 911 first; the card also shows 988
++        # meningitis / sepsis signs used to route to urgent care
++        ("high fever 104 and stiff neck", "infection"),
++        ("fever and rash that doesn't fade", "infection"),
++        ("i was sexually assaulted", "sexual_assault"),
++        # red flags in the user's own language used to bypass triage entirely
++        ("me duele mucho el pecho", "cardiac"),
++        ("胸口很痛", "cardiac"),
++        ("सीने में दर्द", "cardiac"),
++        ("seene mein dard", "cardiac"),
++        ("가슴이 아파요", "cardiac"),
++        ("no puedo respirar", "respiratory"),
++    ],
++)
++def test_review_regressions(text, category):
++    r = evaluate(text)
++    assert r.emergency, text
++    assert r.category == category, f"{text!r} -> {r.rule_id}/{r.category}"
++    assert r.care_type == "er"
++
++
++@pytest.mark.parametrize(
++    "text",
++    [
++        "food poisoning since last night",
++        "我食物中毒了",  # food poisoning (zh)
++        "me duele la garganta",  # sore throat (es)
++        "no tengo dolor de pecho, solo tos",  # negated, es
++        "I took two advil",
++        "pharmacy near me to buy tylenol",
++        "I took my medicine this morning",
++        "sore throat and fever",
++    ],
++)
++def test_new_rules_do_not_over_trigger_common_cases(text):
++    assert not evaluate(text).emergency, text
++
++
++def test_overdose_never_routes_to_pharmacy():
++    for text in ("took too many pills", "swallowed a bunch of tylenol", "I took a handful of sleeping pills"):
++        r = evaluate(text)
++        assert r.emergency and r.care_type == "er", text

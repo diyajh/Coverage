@@ -1,7 +1,7 @@
 <!-- address: fill after first run -->
 # Coverage Triage Guard
 
-**A deterministic medical-emergency screener.** Send symptoms in plain text, and get back either an emergency card (call 911 / go to the ER, or 988 for a mental-health crisis) or the *type* of care that usually fits: telehealth, urgent care, clinic or pharmacy.
+**A deterministic medical-emergency screener.** Send symptoms in plain text (English, Spanish, Mandarin, Hindi/Hinglish or Korean), and get back either an emergency card (call 911 / go to the ER; 988 for a mental-health crisis; Poison Control for an overdose; RAINN after a sexual assault) or the *type* of care that usually fits: telehealth, urgent care, clinic or pharmacy.
 
 - **No LLM in the decision.** Versioned regex rules (`rules.yaml`) cover cardiac, breathing, stroke, bleeding, loss of consciousness and seizure, anaphylaxis, mental-health crisis, major trauma, and poisoning.
 - **Negation-aware within a clause.** "no chest pain" is not flagged; "No, I have chest pain" is.

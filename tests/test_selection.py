@@ -54,7 +54,15 @@ CASES = [
         "find_care",
         COVERAGE,
         {"action": "find_care", "care_type": "urgent_care"},
-        ["Find urgent care near 95112", "Selected: Find urgent care near 95112", "action=find_care care_type=urgent_care"],
+        [
+            "Find urgent care near 95112",
+            "Find urgent care",
+            "Find telehealth",
+            "Find a clinic",
+            "Find an ER",
+            "Selected: Find urgent care",
+            "action=find_care care_type=urgent_care",
+        ],
         ["action"],
     ),
     (

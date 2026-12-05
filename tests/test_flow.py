@@ -190,8 +190,18 @@ async def test_care_service_down(fakes):
     t = await flow.handle(None, ANKLE)
     t = await flow.handle(t.session, SUBMIT)
     t = await flow.handle(t.session, json.dumps({"action": "find_care", "care_type": "urgent_care"}))
-    assert card(t) is None and "try again" in text(t).lower()
+    # no dead end: a fallback card with Try again + telehealth + student health center
+    kind, payload, _meta = card(t)
+    assert kind == "detail" and "try again" in text(t).lower()
+    labels = [c["label"] for c in payload["ctas"]]
+    assert labels[0] == "Try again"
+    rows = {r["label"] for r in payload["summary_rows"]}
+    assert {"Telehealth", "Student health center", "Getting worse?"} <= rows
     assert t.session["state"] == "coverage_shown"
+    # Try again works from the fallback card
+    fakes.down.discard("care")
+    t = await flow.handle(t.session, json.dumps({"action": "find_care", "care_type": "urgent_care"}))
+    assert card(t)[0] == "carousel"
 
 
 async def test_cost_service_down_still_shows_carousel(fakes):
@@ -362,7 +372,8 @@ async def test_review_card_is_honest_about_demo_line_and_charging(fakes):
     assert "test line" in rows["Calling"] and "Bay Area Urgent Care" in rows["Calling"]
     assert "AI assistant" in rows["Disclosure"] and "consent" in rows["Disclosure"]
     assert "Never spoken" in rows["Your details"]
-    assert "$1.99" in rows["Price"] and "Authorized now" in rows["Price"] and "charged only if the call gets an answer" in rows["Price"]
+    assert "$1.99" in rows["Price"]
+    assert "only if the call gets an answer" in rows["If it fails"] and "pay $0" in rows["If it fails"]
 
 
 async def test_approve_moves_to_paying(fakes):
@@ -408,3 +419,75 @@ async def test_done_state_can_pick_another_clinic(fakes):
     t.session["state"] = "done"
     t2 = await flow.handle(t.session, json.dumps({"action": "find_care"}))
     assert t2.session["state"] == "clinics_shown" and card(t2)[0] == "carousel"
+
+
+# --- Stale card clicks (review, 2026-12-05) -----------------------------------------------
+
+
+async def test_old_verify_click_before_clinics_does_not_replay_the_flow(flow, fakes):
+    t = await flow.handle(None, ANKLE)
+    t = await flow.handle(t.session, SUBMIT)  # coverage_shown
+    before = list(fakes.calls)
+    t = await flow.handle(t.session, json.dumps({"action": "verify", "npi": "1609901222"}))
+    assert "earlier card" in text(t)
+    assert t.session["state"] == "coverage_shown"
+    assert card(t)[1]["title"] == "Your coverage in plain English"  # current card re-sent
+    assert "Using the plan and ZIP you gave earlier" not in text(t)  # not treated as a new symptom
+    assert [c for c in fakes.calls[len(before):] if c.startswith("care")] == [], "no search was started"
+
+
+async def test_click_on_a_clinic_from_an_old_carousel_is_stale(flow):
+    t = await _to_clinics(flow)
+    t = await flow.handle(t.session, json.dumps({"action": "select_provider", "npi": "9999999999"}))
+    assert "earlier card" in text(t)
+    assert card(t)[0] == "carousel" and t.session["state"] == "clinics_shown"
+
+
+async def test_old_find_care_click_while_filling_the_form_resends_the_form(flow):
+    t = await flow.handle(None, ANKLE)  # awaiting_form, no plan yet
+    t = await flow.handle(t.session, json.dumps({"action": "find_care", "care_type": "urgent_care"}))
+    assert "earlier card" in text(t)
+    assert card(t)[0] == "form" and t.session["state"] == "awaiting_form"
+
+
+async def test_old_click_after_emergency_does_not_resume_routing(flow, fakes):
+    t = await _to_clinics(flow)
+    t = await flow.handle(t.session, "chest pain and can't breathe")
+    assert t.session["state"] == "emergency"
+    n = len(fakes.calls)
+    t = await flow.handle(t.session, json.dumps({"action": "select_provider", "npi": "1609901222"}))
+    assert "earlier card" in text(t) and "911" in text(t)
+    assert fakes.calls[n:] == ["triage"], "nothing but triage may run"
+
+
+async def test_resubmitting_the_insurance_form_later_still_works(flow):
+    t = await _to_clinics(flow)
+    other = json.dumps({"action": "submit_insurance", "plan_id": "demo-campus-hmo", "zip": "95112", "language": "en"})
+    t = await flow.handle(t.session, other)
+    assert t.session["plan_id"] == "demo-campus-hmo" and t.session["state"] == "coverage_shown"
+
+
+async def test_free_text_is_never_treated_as_stale(flow):
+    t = await flow.handle(None, ANKLE)
+    t = await flow.handle(t.session, SUBMIT)
+    t = await flow.handle(t.session, "actually I also have a sore throat")
+    assert "earlier card" not in text(t)
+
+
+async def test_switching_clinics_while_review_card_is_open(fakes):
+    flow = _p1_flow(fakes)
+    t = await _to_clinics(flow)
+    t = await flow.handle(t.session, json.dumps({"action": "verify", "npi": "1609901222"}))
+    assert t.session["state"] == "awaiting_review"
+    t = await flow.handle(t.session, json.dumps({"action": "verify", "npi": "1487048963"}))
+    assert card(t)[0] == "review" and t.session["pending_npi"] == "1487048963"
+    assert "earlier card" not in text(t)
+
+
+async def test_stale_click_during_review_resends_the_review_card(fakes):
+    flow = _p1_flow(fakes)
+    t = await _to_clinics(flow)
+    t = await flow.handle(t.session, json.dumps({"action": "verify", "npi": "1609901222"}))
+    t = await flow.handle(t.session, json.dumps({"action": "find_care", "care_type": "urgent_care"}))
+    assert "earlier card" in text(t)
+    assert card(t)[0] == "review" and t.session["state"] == "awaiting_review"

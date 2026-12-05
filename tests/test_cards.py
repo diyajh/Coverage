@@ -49,6 +49,9 @@ def _builders():
         "coverage_standalone": cards.detail_coverage(b, "urgent_care", "you", standalone=True),
         "emergency": cards.detail_emergency("cardiac"),
         "emergency_mh": cards.detail_emergency("mental_health"),
+        "emergency_poison": cards.detail_emergency("poisoning"),
+        "emergency_assault": cards.detail_emergency("sexual_assault"),
+        "emergency_infection": cards.detail_emergency("infection"),
         "carousel_urgent": cards.carousel_clinics([p_in, p_unv, p_ver, p_out], EST, "urgent_care", "95112"),
         "carousel_pharmacy": cards.carousel_clinics([pharm], None, "pharmacy", "95112", degraded=["places_unavailable"]),
         "carousel_no_verify": cards.carousel_clinics([p_in], EST, "urgent_care", "95112", verify_enabled=False),
@@ -58,6 +61,11 @@ def _builders():
         "verified_with_time": cards.detail_verified(p_ver, b.plan_name, "8:00 PM", "Est. visit $25", pharm, "2026-12-05T18:42:00+00:00"),
         "not_accepted": cards.detail_not_accepted(p_out, b.plan_name, "2026-12-05T18:42:00+00:00"),
         "review_not_demo": cards.review_call(p_in, b.plan_name, demo=False),
+        "care_unavailable": cards.detail_care_unavailable(b, "urgent_care", "95112", "The NPI provider registry isn't responding right now."),
+        "care_unavailable_no_plan": cards.detail_care_unavailable(None, "pharmacy", "95112", ""),
+        "carousel_snapshot": cards.carousel_clinics(
+            [p_in], EST, "urgent_care", "95112", degraded=["npi_snapshot", "npi_snapshot_at:2026-12-04T22:10:00+00:00"]
+        ),
     }
 
 
@@ -109,12 +117,36 @@ def test_is_terminal_only_without_input(name):
         assert "is_terminal" not in meta, f"{name} takes input but is terminal"
 
 
+EMERGENCY_CARDS = ("emergency", "emergency_mh", "emergency_poison", "emergency_assault", "emergency_infection")
+
+
 def test_emergency_cards_are_terminal_and_urgent():
-    for name in ("emergency", "emergency_mh"):
+    for name in EMERGENCY_CARDS:
         texts, metas = _parts(BUILDERS[name])
         assert metas[0].metadata.get("is_terminal") == "true"
         assert "911" in texts[0].text or "988" in texts[0].text  # survives a text-only fallback
     assert "988" in _parts(BUILDERS["emergency_mh"])[0][0].text
+
+
+def test_poisoning_card_has_poison_control_and_988():
+    texts, metas = _parts(BUILDERS["emergency_poison"])
+    payload = json.dumps(json.loads(metas[0].metadata["card_payload"]))
+    assert cards.POISON_CONTROL in texts[0].text  # in the narration, so a text-only fallback still has it
+    assert "988" in payload
+
+
+def test_assault_card_has_hotline_and_free_exam():
+    texts, metas = _parts(BUILDERS["emergency_assault"])
+    payload = json.loads(metas[0].metadata["card_payload"])
+    assert "800-656-4673" in texts[0].text and "911" in texts[0].text
+    assert any("Free" in r["value"] for r in payload["summary_rows"])
+
+
+def test_emergency_cards_never_promise_a_specific_plan_covers_it():
+    for name in EMERGENCY_CARDS:
+        payload = _parts(BUILDERS[name])[1][0].metadata["card_payload"].lower()
+        assert "every student plan" not in payload
+        assert "covered in or out of network" not in payload
 
 
 def test_expected_kinds():
@@ -133,7 +165,7 @@ def test_carousel_badges_and_ctas():
     items = {i["id"]: i for i in payload["items"]}
     assert items["1609901222"]["badges"][0]["label"].startswith("Listed in network")
     assert items["1578029526"]["badges"][0]["label"] == "Unverified network"
-    assert items["1111111111"]["badges"][0]["label"].startswith("Verified today 17:42")
+    assert items["1111111111"]["badges"][0]["label"] == "Verified today 9:42 AM PST"  # shown in Pacific time, not raw UTC
     assert items["1487048963"]["badges"][0]["variant"] == "danger"
     assert all(i["primary_cta"]["selection"]["action"] == "verify" for i in items.values())
     assert "$125–$275" in items["1609901222"]["secondary_text"]
@@ -246,7 +278,7 @@ def test_carousel_without_xray_has_no_extras():
 
     est = estimate(["urgent_care"], load_plan("demo-university-ppo"))
     (listed,) = _carousel_texts(est, prov())
-    assert listed.startswith("Est. visit $25 ·") and "X-ray" not in listed
+    assert listed == "Est. visit $25"  # no extras, and the address now lives in the subtitle
 
 
 def test_carousel_hmo_out_of_network_says_not_covered():
@@ -272,3 +304,102 @@ def test_not_accepted_card_offers_other_clinics():
     p = json.loads(BUILDERS["not_accepted"].content[1].metadata["card_payload"])
     assert {c["selection"]["action"] for c in p["ctas"]} == {"find_care", "reset"}
     assert "is_terminal" not in BUILDERS["not_accepted"].content[1].metadata
+
+
+def test_snapshot_carousel_says_its_a_saved_listing():
+    texts, metas = _parts(BUILDERS["carousel_snapshot"])
+    payload = json.loads(metas[0].metadata["card_payload"])
+    assert "saved listing from Dec 4" in texts[0].text
+    assert "saved NPI Registry listing" in payload["subtitle"]
+
+
+def test_care_unavailable_card_never_dead_ends():
+    payload = json.loads(_parts(BUILDERS["care_unavailable"])[1][0].metadata["card_payload"])
+    assert payload["ctas"][0]["selection"] == {"action": "find_care", "care_type": "urgent_care"}
+    assert any(r["label"] == "Getting worse?" and "911" in r["value"] for r in payload["summary_rows"])
+
+
+# ---------------------------------------------------------------- readability (card design)
+
+
+def _payload(name):
+    return json.loads(_parts(BUILDERS[name])[1][0].metadata["card_payload"])
+
+
+def test_local_time_is_pacific_with_dst_and_never_raw_utc():
+    assert cards.local_time("2026-12-05T17:42:00+00:00") == "9:42 AM PST"
+    assert cards.local_time("2026-07-05T17:42:00+00:00") == "10:42 AM PDT"
+    assert cards.local_time("2026-12-05T20:05:00+00:00") == "12:05 PM PST"
+    assert cards.local_time(None) == "" and cards.local_time("garbage") == ""
+
+
+def test_coverage_card_leads_with_best_fit_then_deductible():
+    labels = [r["label"] for r in _payload("coverage")["summary_rows"]]
+    assert labels[:3] == ["Your plan", "Best fit for you", "Deductible left"]
+    assert labels.index("How to read this") < labels.index("Student health center")
+    rows = {r["label"]: r["value"] for r in _payload("coverage")["summary_rows"]}
+    assert rows["Best fit for you"].startswith("Urgent care (")
+    assert "still to pay" in rows["Deductible left"]
+    tele = {r["label"]: r["value"] for r in _payload("coverage_telehealth")["summary_rows"]}
+    assert tele["Best fit for you"].startswith("Telehealth (")
+
+
+def test_coverage_card_deductible_met_and_tip_labels():
+    b = load_plan("demo-university-ppo")
+    msg = cards.detail_coverage(b, "urgent_care", "95112", deductible_met=b.deductible + 50)
+    rows = json.loads(msg.content[1].metadata["card_payload"])["summary_rows"]
+    assert "None left" in next(r["value"] for r in rows if r["label"] == "Deductible left")
+    assert [r["label"] for r in rows if r["value"] in b.plain_english] == ["Good to know"] * len(b.plain_english[:3])
+    assert rows[-1]["label"] == "Demo plan"  # the honesty note stays, just last
+
+
+def test_carousel_puts_address_in_subtitle_and_cost_on_its_own_line():
+    payload = _payload("carousel_urgent")
+    first = next(i for i in payload["items"] if i["id"] == "1609901222")
+    assert first["secondary_text"] == "Est. $125–$275"  # cost only: no address, no hours mixed in
+    assert ", " in first["subtitle"]  # the address (street, city) lives in the subtitle
+    assert "Call to confirm hours" not in first["subtitle"]
+    assert "Unverified" in payload["subtitle"] and "demo directory" in payload["subtitle"]
+
+
+def test_carousel_says_so_when_cost_is_missing():
+    (text,) = _carousel_texts(None, prov())
+    assert text == "Cost estimate unavailable right now"
+    ph = _payload("carousel_pharmacy")["items"][0]
+    assert "secondary_text" not in ph and ph["primary_cta"]["label"] == "Get phone & directions"
+
+
+def test_review_card_separates_price_from_the_failure_guarantee():
+    rows = {r["label"]: r["value"] for r in _payload("review")["summary_rows"]}
+    assert rows["Price"] == "$1.99 (Stripe test mode)"
+    assert "pay $0" in rows["If it fails"]
+    assert rows["Calling"].startswith("Demo:")
+    assert not {r["label"]: r["value"] for r in _payload("review_not_demo")["summary_rows"]}["Calling"].startswith("Demo:")
+
+
+def test_verified_card_shows_local_time_last():
+    rows = _payload("verified_with_time")["summary_rows"]
+    assert rows[-1] == {"label": "Verified", "value": "By phone, today at 10:42 AM PST"}
+    assert [r["label"] for r in rows][:3] == ["Clinic", "Accepts", "Walk-ins"]
+
+
+def test_buttons_sharing_a_row_stay_short_enough_not_to_clip():
+    """ASI:One lays a detail card's buttons out in one row; a long label is cut off (seen live)."""
+    for name, msg in BUILDERS.items():
+        payload = json.loads(msg.content[1].metadata["card_payload"])
+        ctas = payload.get("ctas", [])
+        if len(ctas) >= 3:
+            for c in ctas:
+                assert len(c["label"]) <= cards.MAX_BUTTON_CHARS, f"{name}: '{c['label']}' will be clipped"
+
+
+def test_coverage_find_button_is_short_for_every_care_type_and_has_no_duplicate_pharmacy():
+    b = load_plan("demo-university-ppo")
+    for care in ("urgent_care", "clinic", "telehealth", "er", "pharmacy", "unknown"):
+        msg = cards.detail_coverage(b, care, "95112")
+        payload = json.loads(msg.content[1].metadata["card_payload"])
+        labels = [c["label"] for c in payload["ctas"]]
+        assert all(len(x) <= cards.MAX_BUTTON_CHARS for x in labels), (care, labels)
+        assert labels.count("Find a pharmacy") <= 1
+        assert payload["ctas"][0]["selection"] == {"action": "find_care", "care_type": care}
+        assert "95112" in msg.content[0].text  # the ZIP moved from the button into the narration

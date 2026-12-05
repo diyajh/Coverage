@@ -7,7 +7,7 @@ import json
 import pytest
 
 from agents.care_finder import finder
-from common import geo, network_status
+from common import geo, network_status, npi_snapshot
 from common.clients import npi, places
 from common.clients.npi import NpiOrg
 from common.models import CareSearchRequest, Provider
@@ -48,6 +48,7 @@ def offline(monkeypatch, tmp_path):
     monkeypatch.setattr(network_status, "DIRECTORY_PATH", directory)
     monkeypatch.setattr(network_status, "VERIFIED_PATH", tmp_path / "verified.json")
     monkeypatch.setattr(network_status, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(npi_snapshot, "SNAPSHOT_DIR", tmp_path / "npi_snapshot")
     return state
 
 
@@ -90,10 +91,43 @@ async def test_bad_zip(offline):
     assert not res.ok and "ZIP" in res.error
 
 
-async def test_registry_down(offline):
+async def test_registry_down_without_snapshot(offline):
     offline["orgs"] = None
     res = await finder.find_care(CareSearchRequest(zip="95112"))
     assert not res.ok and "registry" in res.error.lower()
+    assert "npi_unavailable" in res.degraded
+
+
+async def test_live_search_saves_snapshot_then_serves_it_when_registry_is_down(offline):
+    live = await finder.find_care(CareSearchRequest(zip="95112", limit=10))
+    assert live.ok and "npi_snapshot" not in live.degraded
+    assert (npi_snapshot.SNAPSHOT_DIR / "951_urgent_care.json").exists()
+
+    offline["orgs"] = None  # registry goes down
+    res = await finder.find_care(CareSearchRequest(zip="95112", limit=10))
+    assert res.ok and res.providers
+    assert "npi_snapshot" in res.degraded
+    assert any(d.startswith("npi_snapshot_at:") for d in res.degraded)
+    assert [p.npi for p in res.providers] == [p.npi for p in live.providers]
+
+
+async def test_snapshot_centroids_cover_a_zippopotam_outage(offline, monkeypatch):
+    await finder.find_care(CareSearchRequest(zip="95112", limit=10))  # saves orgs + centroids
+
+    async def no_centroids(zips):
+        return {z: None for z in zips}
+
+    monkeypatch.setattr(geo, "zip_centroids", no_centroids)
+    offline["orgs"] = None
+    res = await finder.find_care(CareSearchRequest(zip="95112", limit=10))
+    assert res.ok and "distance_unavailable" not in res.degraded
+    assert any(p.distance_mi is not None for p in res.providers)
+
+
+def test_snapshot_load_ignores_corrupt_files(offline):
+    npi_snapshot.SNAPSHOT_DIR.mkdir(parents=True)
+    (npi_snapshot.SNAPSHOT_DIR / "951_urgent_care.json").write_text("{not json")
+    assert npi_snapshot.load("95112", "urgent_care") is None
 
 
 async def test_no_results(offline):

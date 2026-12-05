@@ -12,6 +12,7 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Iterable
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from uagents_core.contrib.protocols.chat import ChatMessage, MetadataContent, TextContent
 
@@ -189,6 +190,27 @@ def card_message(narration: str, kind: str, payload: dict, *, terminal: bool = F
     )
 
 
+# Students are shown times in the demo's home timezone, never raw UTC ("17:42" means nothing to them).
+DISPLAY_TZ = "America/Los_Angeles"
+
+
+def local_time(iso: str | None) -> str:
+    """'2026-12-05T17:42:00+00:00' -> '9:42 AM PST'. Falls back to labeled UTC if tz data is missing."""
+    if not iso:
+        return ""
+    try:
+        t = datetime.fromisoformat(iso)
+    except ValueError:
+        return ""
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=timezone.utc)
+    try:
+        t = t.astimezone(ZoneInfo(DISPLAY_TZ))
+    except Exception:  # noqa: BLE001  (no tzdata on this machine)
+        return f"{t.astimezone(timezone.utc):%H:%M} UTC"
+    return f"{t.hour % 12 or 12}:{t.minute:02d} {'AM' if t.hour < 12 else 'PM'} {t.tzname()}"
+
+
 def _money(x: float) -> str:
     return f"${x:,.0f}" if float(x).is_integer() else f"${x:,.2f}"
 
@@ -236,7 +258,7 @@ def form_insurance(plans: Iterable[tuple[str, str]], *, zip_default: str = "") -
         "title": "Your insurance",
         "fields": [
             plan_field,
-            {"name": "zip", "kind": "text", "label": "ZIP code where you are now", "required": True},
+            {"name": "zip", "kind": "text", "label": "Your current ZIP code (5 digits)", "required": True},
             {
                 "name": "language",
                 "kind": "select",
@@ -246,18 +268,60 @@ def form_insurance(plans: Iterable[tuple[str, str]], *, zip_default: str = "") -
             {
                 "name": "deductible_met",
                 "kind": "number",
-                "label": "Deductible already paid this year ($, optional)",
+                "label": "Deductible paid so far this year, in $ (optional: leave blank if unsure)",
             },
         ],
         "submit_cta": {"label": "Show my coverage", "selection": {"action": "submit_insurance"}},
     }
     narration = (
         "This doesn't sound like an emergency, so let's find you the right care. "
-        "Tell me which student plan you have and where you are. Use demo data only, never your real member ID."
+        "Pick your student plan and enter your ZIP code. Use demo data only: never enter a real member ID."
     )
     if zip_default:
         narration += f" (Last time you used ZIP {zip_default}.)"
     return card_message(narration, "form", payload)
+
+
+def describe_benefit(b: Benefits, key: str) -> str:
+    """In-network cost of one service in plain words, e.g. '$25 copay', '20% after deductible'."""
+    s = b.in_network.get(key)
+    if s is None:
+        return "Not listed"
+    if s.kind == "free":
+        return "$0"
+    if s.kind == "not_covered":
+        return "Not covered"
+    if s.kind == "copay":
+        return _money(s.copay) + (" after deductible" if s.deductible_applies else " copay")
+    pct = f"{s.coinsurance_pct * 100:.0f}%"
+    return pct + (" after deductible" if s.deductible_applies else " coinsurance")
+
+
+# Button text must stay short: ASI:One puts all of a card's buttons in one row, so a long label is
+# clipped (a 28-char "Find telehealth near 95112" was cut off on both sides). Keep each label <= 16 chars.
+FIND_LABEL = {
+    "urgent_care": "Find urgent care",
+    "clinic": "Find a clinic",
+    "telehealth": "Find telehealth",
+    "er": "Find an ER",
+}
+MAX_BUTTON_CHARS = 16
+
+# Which benefit line answers "what will this recommended kind of care cost me?"
+BENEFIT_FOR_CARE = {
+    "urgent_care": "urgent_care",
+    "clinic": "pcp",
+    "telehealth": "telehealth",
+    "er": "er",
+    "pharmacy": "generic_rx",
+}
+BENEFIT_LABEL = {
+    "urgent_care": "Urgent care",
+    "pcp": "Clinic / primary care",
+    "telehealth": "Telehealth",
+    "er": "Emergency room",
+    "generic_rx": "Pharmacy (generic prescription)",
+}
 
 
 def detail_coverage(
@@ -265,55 +329,64 @@ def detail_coverage(
 ) -> ChatMessage:
     """standalone=True: hired directly (e.g. Plan Reader alone), so informational only, no flow CTAs."""
     def describe(key: str) -> str:
-        s = b.in_network.get(key)
-        if s is None:
-            return "Not listed"
-        if s.kind == "free":
-            return "$0"
-        if s.kind == "not_covered":
-            return "Not covered"
-        if s.kind == "copay":
-            return _money(s.copay) + (" after deductible" if s.deductible_applies else " copay")
-        pct = f"{s.coinsurance_pct * 100:.0f}%"
-        return pct + (" after deductible" if s.deductible_applies else " coinsurance")
+        return describe_benefit(b, key)
 
     left = max(0.0, b.deductible - deductible_met)
-    rows = [
-        {"label": "Plan", "value": b.plan_name},
-        {"label": "Deductible left", "value": f"{_money(left)} of {_money(b.deductible)}"},
-        {"label": "Urgent care (in network)", "value": describe("urgent_care")},
-        {"label": "Emergency room", "value": describe("er")},
-        {"label": "Telehealth", "value": describe("telehealth")},
+    deductible = (
+        f"{_money(left)} still to pay (of {_money(b.deductible)})"
+        if left > 0
+        else f"None left: you've met your {_money(b.deductible)} deductible"
+    )
+    rows = [{"label": "Your plan", "value": b.plan_name}]
+    best_key = BENEFIT_FOR_CARE.get(care_type)
+    if best_key and best_key in b.in_network:
+        rows.append({"label": "Best fit for you", "value": f"{BENEFIT_LABEL[best_key]} ({describe(best_key)})"})
+    rows += [
+        {"label": "Deductible left", "value": deductible},
+        {"label": "How to read this", "value": "The prices below assume an in-network provider."},
         {"label": "Student health center", "value": describe("student_health_center")},
-        {"label": "X-rays", "value": describe("xray")},
-        {"label": "Out-of-pocket max", "value": _money(b.oop_max)},
+        {"label": "Telehealth", "value": describe("telehealth")},
+        {"label": "Urgent care", "value": describe("urgent_care")},
+        {"label": "Emergency room", "value": describe("er")},
+        {"label": "X-rays (extra, if needed)", "value": describe("xray")},
+        {"label": "Out-of-pocket max", "value": f"{_money(b.oop_max)}, the most you'd pay in a year for covered care"},
     ]
-    for i, line in enumerate(b.plain_english[:3]):
-        rows.append({"label": "In plain English" if i == 0 else "Also", "value": line})
+    for line in b.plain_english[:3]:
+        rows.append({"label": "Good to know", "value": line})
     if b.is_demo:
-        rows.append({"label": "Note", "value": "Illustrative demo plan, not a real insurer document."})
+        rows.append({"label": "Demo plan", "value": "Illustrative summary, not a real insurer document."})
     label = CARE_LABEL.get(care_type, "care")
     if standalone:
         payload = {"title": "Your coverage in plain English", "summary_rows": rows}
         return card_message(f"Here's what {b.plan_name} covers.", "detail", payload, terminal=True)
-    payload = {
-        "title": "Your coverage in plain English",
-        "summary_rows": rows,
-        "ctas": [
-            {
-                "label": f"Find {label} near {zip_code}",
-                "selection": {"action": "find_care", "care_type": care_type},
-                "primary": True,
-            },
-            {"label": "Find a pharmacy", "selection": {"action": "find_care", "care_type": "pharmacy"}},
-            {"label": "Change plan", "selection": {"action": "edit_insurance"}},
-            {"label": "Start over", "selection": {"action": "reset"}},
-        ],
-    }
-    narration = f"Here's what your plan covers. I recommend {label} for what you described."
+    ctas = [
+        {
+            "label": FIND_LABEL.get(care_type, "Find care"),
+            "selection": {"action": "find_care", "care_type": care_type},
+            "primary": True,
+        }
+    ]
+    if care_type != "pharmacy":
+        ctas.append({"label": "Find a pharmacy", "selection": {"action": "find_care", "care_type": "pharmacy"}})
+    ctas += [
+        {"label": "Change plan", "selection": {"action": "edit_insurance"}},
+        {"label": "Start over", "selection": {"action": "reset"}},
+    ]
+    payload = {"title": "Your coverage in plain English", "summary_rows": rows, "ctas": ctas}
+    narration = f"Here's what your plan covers. I recommend {label} for what you described. I'll search near ZIP {zip_code}."
     if care_type == "telehealth":
         narration += " A telehealth visit is usually the cheapest and fastest option for this."
     return card_message(narration, "detail", payload)
+
+
+# Accurate, not reassuring: many plans sold to international students are not ACA-compliant,
+# so we never promise that a specific plan covers the visit.
+EMERGENCY_COST_NOTE = (
+    "Don't let cost stop you. Most plans must cover emergency care at in-network rates, "
+    "even at an out-of-network ER. Sort out insurance later."
+)
+POISON_CONTROL = "1-800-222-1222"
+RAINN_HOTLINE = "800-656-4673 (800-656-HOPE)"
 
 
 def detail_emergency(category: str | None) -> ChatMessage:
@@ -321,18 +394,44 @@ def detail_emergency(category: str | None) -> ChatMessage:
         rows = [
             {"label": "Right now", "value": "Call or text 988 (Suicide & Crisis Lifeline), 24/7, free."},
             {"label": "In danger?", "value": "Call 911 or go to the nearest emergency room."},
-            {"label": "Cost", "value": "Don't let cost stop you. Emergency care is covered by every student plan."},
+            {"label": "Cost", "value": "Don't let cost stop you. 988 is free, and emergency care comes first."},
         ]
         text = (
             "What you're describing sounds serious, and you deserve help right now. "
             "Please call or text 988 (Suicide & Crisis Lifeline), or call 911 if you're in immediate danger."
         )
         title = "Get help now: call or text 988"
+    elif category == "poisoning":
+        rows = [
+            {"label": "Do this now", "value": "Call 911 if they're very drowsy, confused, having trouble breathing or not waking up."},
+            {"label": "Poison Control", "value": f"Call {POISON_CONTROL}: free, 24/7, they'll tell you exactly what to do."},
+            {"label": "Bring", "value": "The bottle or package, so they know what was taken and how much."},
+            {"label": "If it was on purpose", "value": "Call or text 988 (Suicide & Crisis Lifeline) too. You deserve support."},
+            {"label": "Cost", "value": EMERGENCY_COST_NOTE},
+        ]
+        text = (
+            "⚠️ This could be a poisoning or overdose, which can be serious even if you feel okay right now. "
+            f"Call 911, or Poison Control at {POISON_CONTROL} (free, 24/7). Don't wait for symptoms."
+        )
+        title = "🚨 Call 911 or Poison Control now"
+    elif category == "sexual_assault":
+        rows = [
+            {"label": "In danger now?", "value": "Call 911."},
+            {"label": "Talk to someone", "value": f"RAINN National Sexual Assault Hotline: {RAINN_HOTLINE}, free, confidential, 24/7."},
+            {"label": "Medical care", "value": "An emergency room can treat injuries, prevent pregnancy and STIs, and do a forensic exam."},
+            {"label": "Forensic exam", "value": "Free in the US, and you don't have to report to police to get one. Best within 5 days."},
+            {"label": "It's your choice", "value": "You decide what happens next. None of this is your fault."},
+        ]
+        text = (
+            "I'm so sorry this happened. You're not alone, and it's not your fault. "
+            f"If you're in danger, call 911. You can talk to a trained advocate any time at {RAINN_HOTLINE}."
+        )
+        title = "You're not alone: help is available now"
     else:
         rows = [
             {"label": "Do this now", "value": "Call 911 or go to the nearest emergency room."},
             {"label": "Don't drive yourself", "value": "If symptoms are severe, ask someone to call 911 for you."},
-            {"label": "Cost", "value": "Emergencies are covered in or out of network. Deal with insurance later."},
+            {"label": "Cost", "value": EMERGENCY_COST_NOTE},
         ]
         text = (
             "⚠️ This could be a medical emergency. Call 911 now or go to the nearest emergency room. "
@@ -401,41 +500,97 @@ def carousel_clinics(
     items = []
     for p in providers:
         label, variant = STATUS_BADGE.get(p.network_status, STATUS_BADGE["unverified"])
-        if p.network_status == "verified_in" and p.verified_at:
-            label = f"Verified today {p.verified_at[11:16]}"
+        if p.network_status == "verified_in" and p.verified_at and local_time(p.verified_at):
+            label = f"Verified today {local_time(p.verified_at)}"
         badges = [{"label": label, "variant": variant}]
         if p.open_now is True:
             badges.append({"label": "Open now", "variant": "success"})
+        # Subtitle = where it is (distance, address, hours). Secondary line = what you'd pay.
         sub = []
         if p.distance_mi is not None:
             sub.append("In your ZIP area" if p.distance_mi < 0.5 else f"~{p.distance_mi:.1f} mi")
-        sub.append(p.hours or "Call to confirm hours")
+        addr = f"{p.address}, {p.city}".strip(", ")
+        if addr:
+            sub.append(addr)
+        if p.hours:
+            sub.append(p.hours)
         cost = _cost_line(estimate, p.network_status, care_type) if care_type != "pharmacy" else ""
-        secondary = " · ".join(x for x in [cost, f"{p.address}, {p.city}".strip(", ")] if x)
         if care_type == "pharmacy" or not verify_enabled:
-            cta = {"label": "Select", "selection": {"action": "select_provider", "npi": p.npi}}
+            cta = {"label": "Get phone & directions", "selection": {"action": "select_provider", "npi": p.npi}}
         else:
             cta = {"label": "Verify by phone ($1.99)", "selection": {"action": "verify", "npi": p.npi}}
-        items.append(
-            {
-                "id": p.npi,
-                "title": display_name(p.name),
-                "subtitle": " · ".join(sub),
-                "badges": badges,
-                "secondary_text": secondary,
-                "primary_cta": cta,
-            }
-        )
+        item = {
+            "id": p.npi,
+            "title": display_name(p.name),
+            "subtitle": " · ".join(sub) or "Call to confirm the address and hours",
+            "badges": badges,
+            "primary_cta": cta,
+        }
+        if cost:
+            item["secondary_text"] = cost
+        elif care_type != "pharmacy":
+            item["secondary_text"] = "Cost estimate unavailable right now"
+        items.append(item)
     label = CARE_LABEL.get(care_type, "care")
-    subtitle = f"Near {zip_code} · Providers from the NPI Registry. Network data is a demo directory; verify before you go."
+    degraded = degraded or []
+    from_snapshot = "npi_snapshot" in degraded
+    snap_at = next((d.split(":", 1)[1] for d in degraded if d.startswith("npi_snapshot_at:")), "")
+    snap_when = f" from {_snapshot_day(snap_at)}" if _snapshot_day(snap_at) else ""
+    source = f"a saved NPI Registry listing{snap_when}" if from_snapshot else "the NPI Registry"
+    subtitle = (
+        f"Near {zip_code} · Providers from {source}. "
+        "\"Listed\" comes from a demo directory and \"Unverified\" means we don't know yet, so verify before you go."
+    )
     payload = {"title": f"Recommended: {label}", "subtitle": subtitle, "items": items}
     narration = f"Here are {len(items)} {label} options near {zip_code}, ranked by network status, distance and hours."
     if estimate and estimate.ok and estimate.summary and care_type != "pharmacy":
         narration += " " + estimate.summary
-    if degraded and "places_unavailable" in degraded:
+    if from_snapshot:
+        narration += (
+            f" (The provider registry is offline right now, so these come from a saved listing{snap_when}. "
+            "Call ahead to confirm before you go.)"
+        )
+    elif "places_unavailable" in degraded:
         narration += " (Live hours are unavailable right now, so call ahead before you go.)"
     narration += " Type 'start over' at any time."
     return card_message(narration, "carousel", payload)
+
+
+def _snapshot_day(iso: str) -> str:
+    try:
+        d = datetime.fromisoformat(iso)
+    except ValueError:
+        return ""
+    return f"{d:%b} {d.day}"
+
+
+def detail_care_unavailable(b: Benefits | None, care_type: str, zip_code: str, reason: str) -> ChatMessage:
+    """No dead ends: the care search failed, so offer the options that don't need a clinic list."""
+    label = CARE_LABEL.get(care_type, "care")
+    rows = [{"label": "What happened", "value": reason or "I couldn't load providers near you right now."}]
+    if b is not None:
+        rows.append(
+            {"label": "Telehealth", "value": f"{describe_benefit(b, 'telehealth')}: see a doctor by video, often within the hour."}
+        )
+        rows.append(
+            {
+                "label": "Student health center",
+                "value": f"{describe_benefit(b, 'student_health_center')}: often the cheapest place for students to start.",
+            }
+        )
+    rows.append({"label": "Getting worse?", "value": "Call 911 or go to the nearest ER. Don't wait for a list."})
+    ctas = [
+        {"label": "Try again", "selection": {"action": "find_care", "care_type": care_type}, "primary": True},
+    ]
+    if care_type != "pharmacy":
+        ctas.append({"label": "Find a pharmacy", "selection": {"action": "find_care", "care_type": "pharmacy"}})
+    ctas.append({"label": "Start over", "selection": {"action": "reset"}})
+    payload = {"title": f"Couldn't load {label} options right now", "summary_rows": rows, "ctas": ctas}
+    narration = (
+        f"I couldn't load {label} options near {zip_code} right now. You still have options: "
+        "telehealth or your student health center, or tap Try again in a moment."
+    )
+    return card_message(narration, "detail", payload)
 
 
 def cost_lines(providers: list[Provider], estimate: CostEstimate | None, care_type: str) -> dict[str, str]:
@@ -447,21 +602,19 @@ def cost_lines(providers: list[Provider], estimate: CostEstimate | None, care_ty
 
 def review_call(provider: Provider, plan_name: str, price: str = "$1.99", *, demo: bool = True) -> ChatMessage:
     name = display_name(provider.name)
-    calling = (
-        f"Demo mode: your team's test line, standing in for {name} ({provider.phone or 'number on file'})"
-        if demo
-        else f"{name} ({provider.phone or 'number on file'})"
-    )
+    where = f"{name} ({provider.phone or 'number on file'})"
+    calling = f"Demo: a teammate's test line, standing in for {where}" if demo else where
     payload = {
         "title": "Confirm call",
         "summary_rows": [
             {"label": "Calling", "value": calling},
-            {"label": "Will ask", "value": f"Do you accept {plan_name}? Are walk-ins available today, and until when?"},
-            {"label": "Disclosure", "value": "Says it's an AI assistant calling for a patient, and asks consent before recording."},
+            {"label": "Will ask", "value": f"1) Do you accept {plan_name}? 2) Are walk-ins available today, and until when?"},
+            {"label": "Disclosure", "value": "It starts by saying it's an AI assistant calling for a patient, and asks consent before recording."},
             {"label": "Your details", "value": "Never spoken by the AI. If the clinic needs them, they'll ask you directly."},
+            {"label": "Price", "value": f"{price} (Stripe test mode)"},
             {
-                "label": "Price",
-                "value": f"{price} (Stripe test mode). Authorized now; charged only if the call gets an answer. Otherwise the hold is released.",
+                "label": "If it fails",
+                "value": "You're charged only if the call gets an answer. Otherwise the hold is released and you pay $0.",
             },
         ],
         "approve_cta": {"label": f"Approve & pay {price}", "selection": {"action": "approve_call", "npi": provider.npi}, "primary": True},
@@ -471,7 +624,8 @@ def review_call(provider: Provider, plan_name: str, price: str = "$1.99", *, dem
 
 
 def _verified_time(verified_at: str | None) -> str:
-    return f"Today {verified_at[11:16]} UTC" if verified_at and len(verified_at) >= 16 else "Today"
+    t = local_time(verified_at)
+    return f"today at {t}" if t else "today"
 
 
 def detail_verified(
@@ -485,7 +639,6 @@ def detail_verified(
     rows = [
         {"label": "Clinic", "value": display_name(provider.name)},
         {"label": "Accepts", "value": f"{plan_name} ✅"},
-        {"label": "Verified", "value": f"By phone · {_verified_time(verified_at)}"},
         {"label": "Walk-ins", "value": f"Until {walk_ins_until}" if walk_ins_until else "Yes, today (closing time not given)"},
         {"label": "Estimated cost", "value": est or "See the estimate on the clinic card"},
         {"label": "Address", "value": f"{provider.address}, {provider.city}".strip(", ")},
@@ -494,6 +647,7 @@ def detail_verified(
         rows.append({"label": "Directions", "value": provider.maps_url})
     if pharmacy:
         rows.append({"label": "Pharmacy nearby", "value": f"{display_name(pharmacy.name)}, {pharmacy.address}"})
+    rows.append({"label": "Verified", "value": f"By phone, {_verified_time(verified_at)}"})
     payload = {
         "title": "Verified ✅",
         "summary_rows": rows,
@@ -509,7 +663,7 @@ def detail_not_accepted(provider: Provider, plan_name: str, verified_at: str | N
     rows = [
         {"label": "Clinic", "value": display_name(provider.name)},
         {"label": "Accepts", "value": f"No, doesn't accept {plan_name} ❌"},
-        {"label": "Verified", "value": f"By phone · {_verified_time(verified_at)}"},
+        {"label": "Verified", "value": f"By phone, {_verified_time(verified_at)}"},
         {"label": "What now", "value": "Pick another clinic from the list, or use telehealth / your Student Health Center."},
     ]
     payload = {

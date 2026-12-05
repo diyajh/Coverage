@@ -264,7 +264,7 @@ async def test_verified_completes_payment_and_shows_verified_card():
     assert rows["Walk-ins"] == "Until 8:00 PM"
     assert rows["Estimated cost"].startswith("Est. visit $25")  # repeated from the carousel, not recomputed
     assert rows["Pharmacy nearby"].startswith("Downtown Pharmacy")
-    assert "18:42" in rows["Verified"]
+    assert rows["Verified"] == "By phone, today at 10:42 AM PST"  # Pacific, not raw UTC
     assert h.store.get(SKEY)["state"] == "done"
     assert all(sess == USER_SESSION for _, _, sess in h.sent)
 
