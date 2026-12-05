@@ -1,0 +1,194 @@
+# Triage Guard rules. Deterministic. No LLM is ever involved in this decision.
+#
+# red_flags: any match => emergency. Patterns are Python regexes matched against
+# normalized text (lowercase, curly quotes -> straight, "cannot"/"can not" -> "can't").
+# Every entry in `examples` is asserted to be an emergency by tests/test_triage.py.
+#
+# When in doubt, a rule should over-trigger: a false 911 card costs a click,
+# a missed emergency can cost a life.
+
+version: "2026-12-05.1"
+
+red_flags:
+  - id: cardiac_chest_pain
+    category: cardiac
+    patterns:
+      - "chest (pain|pressure|tightness|tight|hurts|is hurting|feels heavy)"
+      - "chest (is |feels )(tight|heavy|crushing|squeezing|hurting)"
+      - "pain in (my )?chest"
+      - "heart attack"
+      - "pain (spreading|radiating|going) (to|down|into) (my )?(left )?(arm|jaw|neck|back)"
+    examples:
+      - "chest pain and can't breathe"
+      - "I have chest pressure"
+      - "sharp pain in my chest"
+      - "I think I'm having a heart attack"
+      - "pain spreading to my left arm"
+      - "no fever but my chest is tight"
+
+  - id: breathing
+    category: respiratory
+    patterns:
+      - "can't (breathe|breath|catch my breath)"
+      - "(trouble|difficulty|hard time|struggling to|problems?) breath(e|ing)"
+      - "short(ness)? of breath"
+      - "gasping"
+      - "choking"
+      - "lips (are |look )?(turning )?blue"
+      - "wheezing (badly|a lot|and can't)"
+    examples:
+      - "I can't breathe"
+      - "I cannot breathe properly"
+      - "having trouble breathing"
+      - "shortness of breath after running"
+      - "my friend is choking"
+      - "my lips are turning blue"
+
+  - id: stroke
+    category: neurological
+    patterns:
+      - "face (is )?(drooping|droopy)"
+      - "slurr(ed|ing) (speech|words)"
+      - "can't (speak|talk|move my (arm|leg|face))"
+      - "(sudden|suddenly) (numb|numbness|weak|weakness|confusion|confused|can't see|blind)"
+      - "one side of (my|his|her|their) (body|face) (is )?(numb|weak|drooping)"
+      - "\\bstroke\\b"
+      - "worst headache"
+      - "(sudden|thunderclap) (severe )?headache"
+    examples:
+      - "my face is drooping"
+      - "slurred speech and dizzy"
+      - "sudden numbness in my arm"
+      - "worst headache of my life"
+      - "I think I'm having a stroke"
+      - "suddenly confused and can't talk"
+
+  - id: bleeding
+    category: bleeding
+    patterns:
+      - "(won't|will not|doesn't|does not|can't) stop bleeding"
+      - "bleeding (won't|will not|doesn't|does not) stop"
+      - "(severe|heavy|lots of|a lot of|uncontrolled) bleeding"
+      - "(cough|coughing|vomit|vomiting|throwing) (up )?blood"
+      - "blood (everywhere|gushing|spurting)"
+    examples:
+      - "my cut won't stop bleeding"
+      - "heavy bleeding from my leg"
+      - "coughing up blood"
+      - "vomiting blood"
+      - "the bleeding won't stop"
+
+  - id: consciousness_seizure
+    category: neurological
+    patterns:
+      - "passed out"
+      - "fainted"
+      - "(unconscious|unresponsive)"
+      - "lost consciousness"
+      - "blacked out"
+      - "seizure"
+      - "convuls"
+      - "hit (my|his|her|their) head.*(vomit|throw(ing)? up|confused|blacked|passed)"
+    examples:
+      - "I passed out in class"
+      - "my roommate is unresponsive"
+      - "had a seizure"
+      - "hit my head and now I'm vomiting"
+      - "lost consciousness for a minute"
+
+  - id: anaphylaxis
+    category: allergic
+    patterns:
+      - "throat (is )?(closing|swelling|swollen|tight)"
+      - "(tongue|lips?) (is |are )?(swelling|swollen)"
+      - "anaphyla"
+      - "allergic reaction.*(breath|throat|swell|hives all over)"
+      - "used (my )?epi ?pen"
+    examples:
+      - "my throat is closing"
+      - "tongue swelling after eating peanuts"
+      - "allergic reaction and my throat feels tight"
+      - "I just used my epipen"
+
+  - id: mental_health_crisis
+    category: mental_health
+    patterns:
+      - "suicid"
+      - "kill (myself|my self)"
+      - "(want|going|plan|planning) to die"
+      - "end(ing)? (my life|it all|myself)"
+      - "(want|going|thinking about|urge|urges) to (hurt|harm|cut) (myself|my self)"
+      - "cutting myself"
+      - "self[- ]?harm"
+      - "don't want to (live|be alive)"
+      - "overdos"
+    examples:
+      - "I'm feeling suicidal"
+      - "I want to kill myself"
+      - "thinking about ending my life"
+      - "I don't want to live anymore"
+      - "I have been cutting myself"
+      - "I took an overdose of pills"
+      - "I want to hurt myself"
+
+  - id: major_trauma
+    category: trauma
+    patterns:
+      - "bone (is )?(sticking|poking) out"
+      - "compound fracture"
+      - "(car|motorcycle|bike|bicycle) (accident|crash)"
+      - "hit by a (car|bus|truck|vehicle)"
+      - "gunshot|shot (me|him|her)|been shot|got shot"
+      - "stab(bed|bing)"
+      - "severe burn|burn(ed|t) (all over|my face|badly)"
+      - "fell from (a |the )?(roof|balcony|ladder|height)"
+      - "can't (feel|move) my (legs|arms)"
+    examples:
+      - "the bone is sticking out of my leg"
+      - "I was hit by a car"
+      - "got stabbed"
+      - "fell from the balcony"
+      - "I was in a car accident"
+
+  - id: poisoning_other
+    category: other
+    patterns:
+      - "poison(?!\\s*(ivy|oak|sumac))"
+      - "swallowed (bleach|chemicals?|a battery|batteries|cleaning)"
+      - "(stiff neck and (a )?fever|fever and (a )?stiff neck)"
+      - "pregnant and (bleeding|severe pain)"
+      - "severe (abdominal|stomach|belly) pain"
+      - "can't (stay awake|wake (him|her|them) up)"
+    examples:
+      - "I think I was poisoned"
+      - "swallowed bleach by accident"
+      - "fever and stiff neck"
+      - "severe stomach pain and vomiting"
+      - "I can't wake him up"
+
+# Phrases containing these words directly before a red flag (same clause, within
+# 3 words) are treated as negated: "no chest pain", "not having trouble breathing".
+negations: ["no", "not", "without", "denies", "never", "don't have", "do not have", "isn't", "wasn't", "haven't"]
+
+# Non-emergency routing hints: first matching rule wins. Recommends a TYPE of care only.
+care_hints:
+  - care_type: urgent_care
+    services: [urgent_care, xray]
+    patterns:
+      - "twist|sprain|swollen|swelling|fractur|broke|broken|fell|fall|injur|ankle|wrist|knee|hurt my"
+  - care_type: urgent_care
+    services: [urgent_care]
+    patterns:
+      - "cut|stitch|burn|wound|bite|bitten|fever|vomit|diarrhea|uti|urinat|ear ?ache|eye|stomach"
+  - care_type: telehealth
+    services: [telehealth]
+    patterns:
+      - "cold|cough|sore throat|flu|congest|runny nose|rash|allerg|headache|refill|prescription|anxi|stress|sad|depress|can't sleep|insomnia"
+  - care_type: pharmacy
+    services: [generic_rx]
+    patterns:
+      - "pharmac|medicine|medication|pills|ibuprofen|tylenol"
+
+default_care:
+  care_type: urgent_care
+  services: [urgent_care]

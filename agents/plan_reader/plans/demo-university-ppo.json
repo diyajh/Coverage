@@ -1,0 +1,110 @@
+{
+  "plan_id": "demo-university-ppo",
+  "plan_name": "University Student PPO (demo)",
+  "plan_type": "PPO",
+  "deductible": 250,
+  "oop_max": 3500,
+  "in_network": {
+    "urgent_care": {
+      "kind": "copay",
+      "copay": 25,
+      "deductible_applies": false,
+      "note": ""
+    },
+    "er": {
+      "kind": "copay",
+      "copay": 150,
+      "deductible_applies": false,
+      "note": "Waived if admitted"
+    },
+    "pcp": {
+      "kind": "copay",
+      "copay": 20,
+      "deductible_applies": false,
+      "note": ""
+    },
+    "specialist": {
+      "kind": "copay",
+      "copay": 40,
+      "deductible_applies": false,
+      "note": ""
+    },
+    "telehealth": {
+      "kind": "free"
+    },
+    "xray": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.2,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "student_health_center": {
+      "kind": "free"
+    },
+    "generic_rx": {
+      "kind": "copay",
+      "copay": 10,
+      "deductible_applies": false,
+      "note": ""
+    }
+  },
+  "out_of_network": {
+    "urgent_care": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.4,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "er": {
+      "kind": "copay",
+      "copay": 150,
+      "deductible_applies": false,
+      "note": "Emergencies covered at in-network level"
+    },
+    "pcp": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.4,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "specialist": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.4,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "telehealth": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.4,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "xray": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.4,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "student_health_center": {
+      "kind": "free"
+    },
+    "generic_rx": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.5,
+      "deductible_applies": true,
+      "note": ""
+    }
+  },
+  "rx_tiers": {
+    "generic": 10,
+    "preferred_brand": 30,
+    "non_preferred": 50
+  },
+  "plain_english": [
+    "Go to the Student Health Center first: it's free.",
+    "Urgent care is a flat $25 copay; you don't need to meet the deductible first.",
+    "X-rays: you pay 20% after the $250 deductible."
+  ],
+  "is_demo": true,
+  "source_note": "Illustrative demo plan modeled on the general shape of US university-sponsored student plans. Numbers are invented for the hackathon demo and do not describe any real insurer's plan."
+}

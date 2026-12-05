@@ -1,0 +1,113 @@
+{
+  "plan_id": "demo-budget-hdhp",
+  "plan_name": "Budget High-Deductible Plan (demo)",
+  "plan_type": "PPO",
+  "deductible": 2000,
+  "oop_max": 7500,
+  "in_network": {
+    "urgent_care": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.2,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "er": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.2,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "pcp": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.2,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "specialist": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.2,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "telehealth": {
+      "kind": "copay",
+      "copay": 25,
+      "deductible_applies": false,
+      "note": ""
+    },
+    "xray": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.2,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "student_health_center": {
+      "kind": "free"
+    },
+    "generic_rx": {
+      "kind": "copay",
+      "copay": 15,
+      "deductible_applies": true,
+      "note": ""
+    }
+  },
+  "out_of_network": {
+    "urgent_care": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.5,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "er": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.2,
+      "deductible_applies": true,
+      "note": "Emergencies covered at in-network level"
+    },
+    "pcp": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.5,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "specialist": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.5,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "telehealth": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.5,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "xray": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.5,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "student_health_center": {
+      "kind": "free"
+    },
+    "generic_rx": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.5,
+      "deductible_applies": true,
+      "note": ""
+    }
+  },
+  "rx_tiers": {
+    "generic": 15,
+    "preferred_brand": 50,
+    "non_preferred": 90
+  },
+  "plain_english": [
+    "You pay the full negotiated price until you've spent $2,000 (the deductible).",
+    "After that, you pay 20%.",
+    "Telehealth is a flat $25 and the Student Health Center is free: use them first."
+  ],
+  "is_demo": true,
+  "source_note": "Illustrative demo plan modeled on the general shape of US university-sponsored student plans. Numbers are invented for the hackathon demo and do not describe any real insurer's plan."
+}

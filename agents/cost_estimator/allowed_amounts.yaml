@@ -1,0 +1,21 @@
+# Typical negotiated ("allowed") prices used for estimates, in USD.
+# Rough Bay Area ranges for the demo. Out-of-network: billed charges are higher,
+# so the OON range is wider. Replace with real price-transparency data post-hackathon.
+in_network:
+  urgent_care: [150, 250]
+  er: [1500, 3000]
+  pcp: [150, 250]
+  specialist: [200, 350]
+  telehealth: [50, 80]
+  xray: [100, 250]
+  student_health_center: [0, 0]
+  generic_rx: [10, 40]
+out_of_network:
+  urgent_care: [200, 400]
+  er: [2000, 4000]
+  pcp: [200, 350]
+  specialist: [300, 500]
+  telehealth: [75, 120]
+  xray: [150, 400]
+  student_health_center: [0, 0]
+  generic_rx: [15, 60]

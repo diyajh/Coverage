@@ -1,0 +1,9 @@
+{
+  "_note": "DEMO network directory for the hackathon. Not real insurer network data. Cards label these 'Listed in network (demo directory)'. Replace with a real provider-directory feed before any real use.",
+  "plans": {
+    "demo-university-ppo": ["1609901222", "1578029526", "1487048963", "1750491361", "1902388697", "1356736029"],
+    "demo-intl-basic": ["1609901222", "1487048963", "1750491361", "1356736029"],
+    "demo-campus-hmo": ["1578029526", "1902388697", "1356736029"],
+    "demo-budget-hdhp": ["1609901222", "1578029526", "1750491361"]
+  }
+}

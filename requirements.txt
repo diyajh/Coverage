@@ -1,0 +1,16 @@
+# Innovation Lab tested combo: do not bump without retesting
+uagents==0.25.5
+uagents-core==0.4.9
+httpx>=0.27
+pyyaml>=6.0
+python-dotenv>=1.0
+# P1: Call Verifier
+twilio==9.14.0
+stripe==17.1.0
+aiohttp>=3.9
+# dev
+pytest>=8.0
+pytest-asyncio>=0.23
+ruff>=0.5
+black>=24.0
+certifi>=2024.0

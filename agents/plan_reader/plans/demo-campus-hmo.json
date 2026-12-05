@@ -1,0 +1,92 @@
+{
+  "plan_id": "demo-campus-hmo",
+  "plan_name": "Campus Care HMO (demo)",
+  "plan_type": "HMO",
+  "deductible": 0,
+  "oop_max": 2500,
+  "in_network": {
+    "urgent_care": {
+      "kind": "copay",
+      "copay": 30,
+      "deductible_applies": false,
+      "note": ""
+    },
+    "er": {
+      "kind": "copay",
+      "copay": 200,
+      "deductible_applies": false,
+      "note": "Waived if admitted"
+    },
+    "pcp": {
+      "kind": "copay",
+      "copay": 15,
+      "deductible_applies": false,
+      "note": ""
+    },
+    "specialist": {
+      "kind": "copay",
+      "copay": 30,
+      "deductible_applies": false,
+      "note": "Referral required"
+    },
+    "telehealth": {
+      "kind": "free"
+    },
+    "xray": {
+      "kind": "copay",
+      "copay": 25,
+      "deductible_applies": false,
+      "note": ""
+    },
+    "student_health_center": {
+      "kind": "free"
+    },
+    "generic_rx": {
+      "kind": "copay",
+      "copay": 10,
+      "deductible_applies": false,
+      "note": ""
+    }
+  },
+  "out_of_network": {
+    "urgent_care": {
+      "kind": "not_covered"
+    },
+    "er": {
+      "kind": "copay",
+      "copay": 200,
+      "deductible_applies": false,
+      "note": "Emergencies always covered"
+    },
+    "pcp": {
+      "kind": "not_covered"
+    },
+    "specialist": {
+      "kind": "not_covered"
+    },
+    "telehealth": {
+      "kind": "not_covered"
+    },
+    "xray": {
+      "kind": "not_covered"
+    },
+    "student_health_center": {
+      "kind": "free"
+    },
+    "generic_rx": {
+      "kind": "not_covered"
+    }
+  },
+  "rx_tiers": {
+    "generic": 10,
+    "preferred_brand": 25,
+    "non_preferred": 45
+  },
+  "plain_english": [
+    "No deductible: you pay the flat copay.",
+    "Out of network isn't covered except emergencies, so verify before you go.",
+    "Specialists need a referral from your primary doctor."
+  ],
+  "is_demo": true,
+  "source_note": "Illustrative demo plan modeled on the general shape of US university-sponsored student plans. Numbers are invented for the hackathon demo and do not describe any real insurer's plan."
+}

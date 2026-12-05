@@ -1,0 +1,113 @@
+{
+  "plan_id": "demo-intl-basic",
+  "plan_name": "International Student Basic (demo)",
+  "plan_type": "PPO",
+  "deductible": 500,
+  "oop_max": 6000,
+  "in_network": {
+    "urgent_care": {
+      "kind": "copay",
+      "copay": 50,
+      "deductible_applies": false,
+      "note": ""
+    },
+    "er": {
+      "kind": "copay",
+      "copay": 250,
+      "deductible_applies": false,
+      "note": "Waived if admitted"
+    },
+    "pcp": {
+      "kind": "copay",
+      "copay": 35,
+      "deductible_applies": false,
+      "note": ""
+    },
+    "specialist": {
+      "kind": "copay",
+      "copay": 60,
+      "deductible_applies": false,
+      "note": ""
+    },
+    "telehealth": {
+      "kind": "copay",
+      "copay": 10,
+      "deductible_applies": false,
+      "note": ""
+    },
+    "xray": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.3,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "student_health_center": {
+      "kind": "free"
+    },
+    "generic_rx": {
+      "kind": "copay",
+      "copay": 15,
+      "deductible_applies": false,
+      "note": ""
+    }
+  },
+  "out_of_network": {
+    "urgent_care": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.5,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "er": {
+      "kind": "copay",
+      "copay": 250,
+      "deductible_applies": false,
+      "note": "Emergencies covered at in-network level"
+    },
+    "pcp": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.5,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "specialist": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.5,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "telehealth": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.5,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "xray": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.5,
+      "deductible_applies": true,
+      "note": ""
+    },
+    "student_health_center": {
+      "kind": "free"
+    },
+    "generic_rx": {
+      "kind": "coinsurance",
+      "coinsurance_pct": 0.5,
+      "deductible_applies": true,
+      "note": ""
+    }
+  },
+  "rx_tiers": {
+    "generic": 15,
+    "preferred_brand": 40,
+    "non_preferred": 70
+  },
+  "plain_english": [
+    "Urgent care is a $50 copay in network.",
+    "Out of network you pay half the bill after the $500 deductible, so stay in network.",
+    "A $10 telehealth visit is the cheapest option for colds, rashes and refills."
+  ],
+  "is_demo": true,
+  "source_note": "Illustrative demo plan modeled on the general shape of US university-sponsored student plans. Numbers are invented for the hackathon demo and do not describe any real insurer's plan."
+}
